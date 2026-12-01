@@ -25,14 +25,22 @@ export function googleOAuthConfigured(): boolean {
   return !!process.env.GOOGLE_CLIENT_ID && !!process.env.GOOGLE_CLIENT_SECRET;
 }
 
-export function googleRedirectUri(): string {
-  return `${config.publicBaseUrl}/auth/google/callback`;
+/** URI de retour : Gmail (`/auth/google/callback`) ou Agenda (`/auth/google/calendar/callback`). */
+export function googleRedirectUri(flow: 'gmail' | 'calendar' = 'gmail'): string {
+  return flow === 'calendar'
+    ? `${config.publicBaseUrl}/auth/google/calendar/callback`
+    : `${config.publicBaseUrl}/auth/google/callback`;
 }
 
-export function buildGoogleAuthUrl(state: string, loginHint?: string, scope: string = GOOGLE_SCOPE): string {
+export function buildGoogleAuthUrl(
+  state: string,
+  loginHint?: string,
+  scope: string = GOOGLE_SCOPE,
+  redirectUri: string = googleRedirectUri(),
+): string {
   const params = new URLSearchParams({
     client_id: process.env.GOOGLE_CLIENT_ID ?? '',
-    redirect_uri: googleRedirectUri(),
+    redirect_uri: redirectUri,
     response_type: 'code',
     scope,
     access_type: 'offline',
@@ -54,19 +62,22 @@ async function postToken(body: Record<string, string>): Promise<GoogleTokens> {
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {
     const detail = typeof data.error_description === 'string' ? data.error_description : String(data.error ?? res.status);
+    if (data.error === 'invalid_grant') {
+      throw new Error(`Google OAuth: session expirée ou révoquée — reconnecte le compte (${detail})`);
+    }
     throw new Error(`Google OAuth: ${detail}`);
   }
   if (typeof data.access_token !== 'string') throw new Error('Google OAuth: réponse sans access_token');
   return data as unknown as GoogleTokens;
 }
 
-export function exchangeGoogleCode(code: string): Promise<GoogleTokens> {
+export function exchangeGoogleCode(code: string, redirectUri: string = googleRedirectUri()): Promise<GoogleTokens> {
   return postToken({
     client_id: process.env.GOOGLE_CLIENT_ID ?? '',
     client_secret: process.env.GOOGLE_CLIENT_SECRET ?? '',
     code,
     grant_type: 'authorization_code',
-    redirect_uri: googleRedirectUri(),
+    redirect_uri: redirectUri,
   });
 }
 

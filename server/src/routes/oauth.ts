@@ -17,6 +17,7 @@ import {
   exchangeGoogleCode,
   googleOAuthConfigured,
   emailFromIdToken,
+  googleRedirectUri,
   GOOGLE_CALENDAR_SCOPE,
 } from '../oauth/google.js';
 import {
@@ -180,7 +181,7 @@ oauthRouter.get('/google/callback', attachUser, async (req: AuthRequest, res) =>
 
 oauthRouter.get('/google/calendar/start', attachUser, (req: AuthRequest, res) => {
   if (!googleOAuthConfigured()) return backToApp(res, { oauth: 'calendar', status: 'unconfigured' });
-  const url = buildGoogleAuthUrl('{state}', req.user?.email, GOOGLE_CALENDAR_SCOPE);
+  const url = buildGoogleAuthUrl('{state}', req.user?.email, GOOGLE_CALENDAR_SCOPE, googleRedirectUri('calendar'));
   return beginFlow(req, res, 'calendar', url);
 });
 
@@ -192,7 +193,7 @@ oauthRouter.get('/google/calendar/callback', attachUser, async (req: AuthRequest
   if (!code) return fail('missing_code');
 
   try {
-    const tokens = await exchangeGoogleCode(code);
+    const tokens = await exchangeGoogleCode(code, googleRedirectUri('calendar'));
     const email = emailFromIdToken(tokens.id_token);
     if (!email) return fail('email_absent');
     if (!tokens.refresh_token) return fail('refresh_token_absent');
