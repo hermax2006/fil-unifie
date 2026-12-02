@@ -6,6 +6,7 @@ import {
   googleRedirectUri,
   refreshGoogleAccessToken,
   emailFromIdToken,
+  GOOGLE_CALENDAR_SCOPE,
 } from '../oauth/google.js';
 import { decodeConnectionTokens, isOAuthTokens } from '../oauth/tokens.js';
 import { encryptToken } from '../crypto/tokens.js';
@@ -52,6 +53,14 @@ describe('OAuth Google', () => {
     expect(url.searchParams.get('scope')).toBe('openid email https://mail.google.com/');
     expect(url.searchParams.get('state')).toBe('state-abc');
     expect(url.searchParams.get('login_hint')).toBe('moi@gmail.com');
+  });
+
+  it('construit l’URL Agenda avec son propre retour et un state intact', () => {
+    const url = new URL(buildGoogleAuthUrl('state-cal', 'moi@gmail.com', GOOGLE_CALENDAR_SCOPE, googleRedirectUri('calendar')));
+    expect(url.searchParams.get('state')).toBe('state-cal');
+    expect(url.searchParams.get('scope')).toBe('openid email https://www.googleapis.com/auth/calendar.readonly');
+    expect(url.searchParams.get('redirect_uri')).toBe('http://localhost:4000/auth/google/calendar/callback');
+    expect(googleRedirectUri('calendar')).not.toBe(googleRedirectUri());
   });
 
   it('échange le code contre des jetons', async () => {

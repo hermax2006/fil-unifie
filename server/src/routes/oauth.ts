@@ -44,7 +44,17 @@ function stateMatches(a?: string, b?: string): boolean {
   return timingSafeEqual(Buffer.from(a), Buffer.from(b));
 }
 
-function beginFlow(req: AuthRequest, res: Response, provider: string, url: string) {
+/**
+ * Démarre un flux OAuth : génère le state, le pose en cookie httpOnly puis
+ * construit l'URL de consentement avec ce state (jamais de placeholder : il
+ * serait URL-encodé par URLSearchParams et ne correspondrait plus au cookie).
+ */
+function beginFlow(
+  req: AuthRequest,
+  res: Response,
+  provider: string,
+  buildUrl: (state: string) => string,
+) {
   if (!req.userId) return backToApp(res, { oauth: provider, status: 'login' });
   const state = randomBytes(24).toString('hex');
   res.cookie(STATE_COOKIE, state, {
@@ -54,7 +64,7 @@ function beginFlow(req: AuthRequest, res: Response, provider: string, url: strin
     maxAge: STATE_MAX_AGE_MS,
     path: '/auth',
   });
-  return res.redirect(url.replace('{state}', state));
+  return res.redirect(buildUrl(state));
 }
 
 /** Vérifie le state anti-CSRF (cookie httpOnly + query). */
@@ -124,8 +134,7 @@ oauthRouter.get('/slack/available', (_req, res) => {
 
 oauthRouter.get('/google/start', attachUser, (req: AuthRequest, res) => {
   if (!googleOAuthConfigured()) return backToApp(res, { oauth: 'google', status: 'unconfigured' });
-  const url = buildGoogleAuthUrl('{state}', req.user?.email);
-  return beginFlow(req, res, 'google', url);
+  return beginFlow(req, res, 'google', (state) => buildGoogleAuthUrl(state, req.user?.email));
 });
 
 oauthRouter.get('/google/callback', attachUser, async (req: AuthRequest, res) => {
@@ -181,8 +190,8 @@ oauthRouter.get('/google/callback', attachUser, async (req: AuthRequest, res) =>
 
 oauthRouter.get('/google/calendar/start', attachUser, (req: AuthRequest, res) => {
   if (!googleOAuthConfigured()) return backToApp(res, { oauth: 'calendar', status: 'unconfigured' });
-  const url = buildGoogleAuthUrl('{state}', req.user?.email, GOOGLE_CALENDAR_SCOPE, googleRedirectUri('calendar'));
-  return beginFlow(req, res, 'calendar', url);
+  return beginFlow(req, res, 'calendar', (state) =>
+    buildGoogleAuthUrl(state, req.user?.email, GOOGLE_CALENDAR_SCOPE, googleRedirectUri('calendar')));
 });
 
 oauthRouter.get('/google/calendar/callback', attachUser, async (req: AuthRequest, res) => {
@@ -226,8 +235,7 @@ oauthRouter.get('/google/calendar/callback', attachUser, async (req: AuthRequest
 
 oauthRouter.get('/microsoft/start', attachUser, (req: AuthRequest, res) => {
   if (!microsoftOAuthConfigured()) return backToApp(res, { oauth: 'microsoft', status: 'unconfigured' });
-  const url = buildMicrosoftAuthUrl('{state}', req.user?.email);
-  return beginFlow(req, res, 'microsoft', url);
+  return beginFlow(req, res, 'microsoft', (state) => buildMicrosoftAuthUrl(state, req.user?.email));
 });
 
 oauthRouter.get('/microsoft/callback', attachUser, async (req: AuthRequest, res) => {
@@ -281,7 +289,7 @@ oauthRouter.get('/microsoft/callback', attachUser, async (req: AuthRequest, res)
 
 oauthRouter.get('/slack/start', attachUser, (req: AuthRequest, res) => {
   if (!slackOAuthConfigured()) return backToApp(res, { oauth: 'slack', status: 'unconfigured' });
-  return beginFlow(req, res, 'slack', buildSlackAuthUrl('{state}'));
+  return beginFlow(req, res, 'slack', (state) => buildSlackAuthUrl(state));
 });
 
 oauthRouter.get('/slack/callback', attachUser, async (req: AuthRequest, res) => {
