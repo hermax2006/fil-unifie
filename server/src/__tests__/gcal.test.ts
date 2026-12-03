@@ -58,6 +58,8 @@ describe('GcalConnector', () => {
     });
     expect(urls[0].searchParams.get('updatedMin')).toBe('2026-03-10T11:59:00.000Z');
     expect(urls[0].searchParams.get('singleEvents')).toBe('true');
+    expect(urls[0].searchParams.get('timeMax')).toBeTruthy();
+    expect(urls[0].searchParams.get('timeMin')).toBeTruthy();
     expect(urls[0].pathname).toContain('/calendars/primary/events');
   });
 

@@ -78,8 +78,10 @@ export class GcalConnector extends BaseConnector {
       orderBy: 'startTime',
       maxResults: '50',
       showDeleted: 'false',
-      // Fenêtre : événements à venir et récents (les mises à jour passées restent visibles).
+      // Fenêtre bornée : 30 jours passés → 60 jours à venir. Sans timeMax, les
+      // anniversaires récurrents remontent jusqu'en 2056 et polluent le fil.
       timeMin: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
+      timeMax: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString(),
     };
     if (since) {
       const t = new Date(since);
