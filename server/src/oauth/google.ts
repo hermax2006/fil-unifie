@@ -21,6 +21,23 @@ export interface GoogleTokens {
 }
 
 /** Configuré dès que les identifiants Google Cloud sont présents (l'UI s'adapte). */
+const MAIL_SCOPE = 'https://mail.google.com/';
+const CALENDAR_SCOPES = [
+  'https://www.googleapis.com/auth/calendar.readonly',
+  'https://www.googleapis.com/auth/calendar',
+];
+
+/** Le scope Gmail complet a-t-il été accordé ? (sinon IMAP/SMTP XOAUTH2 échouent). */
+export function hasMailScope(scope?: string): boolean {
+  return String(scope ?? '').split(/\s+/).includes(MAIL_SCOPE);
+}
+
+/** Lecture Agenda accordée (readonly ou accès complet, qui inclut la lecture). */
+export function hasCalendarScope(scope?: string): boolean {
+  const granted = String(scope ?? '').split(/\s+/);
+  return CALENDAR_SCOPES.some((s) => granted.includes(s));
+}
+
 export function googleOAuthConfigured(): boolean {
   return !!process.env.GOOGLE_CLIENT_ID && !!process.env.GOOGLE_CLIENT_SECRET;
 }

@@ -6,6 +6,8 @@ import {
   googleRedirectUri,
   refreshGoogleAccessToken,
   emailFromIdToken,
+  hasMailScope,
+  hasCalendarScope,
   GOOGLE_CALENDAR_SCOPE,
 } from '../oauth/google.js';
 import { decodeConnectionTokens, isOAuthTokens } from '../oauth/tokens.js';
@@ -92,6 +94,14 @@ describe('OAuth Google', () => {
   it('remonte un message lisible quand Google refuse', async () => {
     stubTokenEndpoint({ error: 'invalid_grant', error_description: 'Token has been expired or revoked.' }, false, 400);
     await expect(refreshGoogleAccessToken('rt-mort')).rejects.toThrow('Token has been expired or revoked.');
+  });
+
+  it('reconnaît les scopes Gmail et Agenda accordés', () => {
+    expect(hasMailScope('openid email https://mail.google.com/')).toBe(true);
+    expect(hasMailScope('openid email')).toBe(false);
+    expect(hasCalendarScope('openid https://www.googleapis.com/auth/calendar.readonly')).toBe(true);
+    expect(hasCalendarScope('openid https://www.googleapis.com/auth/calendar')).toBe(true);
+    expect(hasCalendarScope('openid https://mail.google.com/')).toBe(false);
   });
 
   it('décode une connexion OAuth chiffrée et distingue le mode mot de passe', () => {

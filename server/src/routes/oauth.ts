@@ -18,6 +18,8 @@ import {
   googleOAuthConfigured,
   emailFromIdToken,
   googleRedirectUri,
+  hasMailScope,
+  hasCalendarScope,
   GOOGLE_CALENDAR_SCOPE,
 } from '../oauth/google.js';
 import {
@@ -151,8 +153,7 @@ oauthRouter.get('/google/callback', attachUser, async (req: AuthRequest, res) =>
     if (!tokens.refresh_token) return fail('refresh_token_absent');
     // Google ne délivre que les scopes déclarés dans « Data Access » : sans
     // https://mail.google.com/, IMAP/SMTP en XOAUTH2 échouent (invalid credentials).
-    const granted = String(tokens.scope ?? '').split(/\s+/);
-    if (!granted.includes('https://mail.google.com/')) return fail('scope_mail_absent');
+    if (!hasMailScope(tokens.scope)) return fail('scope_mail_absent');
 
     const account = findOrCreateAccountForUser(req.userId!);
     const cfg = {
@@ -206,8 +207,7 @@ oauthRouter.get('/google/calendar/callback', attachUser, async (req: AuthRequest
     const email = emailFromIdToken(tokens.id_token);
     if (!email) return fail('email_absent');
     if (!tokens.refresh_token) return fail('refresh_token_absent');
-    const granted = String(tokens.scope ?? '').split(/\s+/);
-    if (!granted.includes('https://www.googleapis.com/auth/calendar.readonly')) return fail('scope_calendar_absent');
+    if (!hasCalendarScope(tokens.scope)) return fail('scope_calendar_absent');
 
     const account = findOrCreateAccountForUser(req.userId!);
     storeOAuthConnection(
