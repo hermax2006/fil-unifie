@@ -1049,3 +1049,31 @@ code, kbd { font-family: 'JetBrains Mono', ui-monospace, monospace; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* --- IA : résumé des non-lus + brouillon suggéré --- */
+.draft-badge.ready {
+  border-style: solid;
+  border-color: var(--accent);
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+}
+.draft-badge.ready:hover { background: var(--accent-soft, rgba(15, 107, 92, 0.08)); }
+.draft-badge:disabled { opacity: 0.6; cursor: not-allowed; }
+
+.ai-summary {
+  margin: 0 1.25rem 0.75rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.ai-summary-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.4rem;
+}
+.ai-summary-head .hint { margin-left: auto; }
+.ai-summary p { margin: 0; white-space: pre-line; line-height: 1.5; }

@@ -109,7 +109,7 @@ Objectif : que l'application ressemble à un **produit**, pas à un prototype d'
 
 ## Phase 5 — Bonus produit (ordre au choix)
 
-- **Voix/IA** : transcription audio (Groq Whisper), TTS, résumé des non-lus, brouillon de réponse IA.
+- **Voix/IA** : ✅ résumé des non-lus + ✨ brouillon de réponse (API compatible OpenAI, `AI_API_KEY` ; UI masquée sans clé). Reste : transcription audio (Groq Whisper), TTS.
 - **Multi-utilisateurs par espace** : table `account_members` (rôles owner/member), invitations.
 - **Abonnements** : si SaaS — Stripe, plan free/pro (limites : nb connexions, rétention).
 - **Integrations natives** : Discord, Microsoft Teams, WhatsApp.

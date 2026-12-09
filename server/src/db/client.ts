@@ -7,7 +7,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = path.resolve(__dirname, '../../data');
 fs.mkdirSync(dataDir, { recursive: true });
 
-const dbPath = path.join(dataDir, 'fil-unifie.sqlite');
+const dbPath = process.env.FIL_DB_PATH
+  ? path.resolve(process.env.FIL_DB_PATH)
+  : path.join(dataDir, 'fil-unifie.sqlite');
 export const db = new Database(dbPath);
 
 // WAL : lectures concurrentes sans bloquer l'écriture (poller + requêtes HTTP,

@@ -1,5 +1,5 @@
 import type { UnifiedEvent } from '@fil/shared';
-import { addEventRow, listEvents as listEventsRepo, markEventRead as markEventReadRepo, countUnread as countUnreadRepo, countEvents as countEventsRepo, countUnreadByConnector as countUnreadByConnectorRepo, markAllRead as markAllReadRepo, getEventForReply as getEventForReplyRepo, type EventFilters } from './repos/events.repo.js';
+import { addEventRow, listEvents as listEventsRepo, markEventRead as markEventReadRepo, countUnread as countUnreadRepo, countEvents as countEventsRepo, countUnreadByConnector as countUnreadByConnectorRepo, markAllRead as markAllReadRepo, getEventForReply as getEventForReplyRepo, getEventContent as getEventContentRepo, type EventFilters } from './repos/events.repo.js';
 import { db } from './client.js';
 
 const MAX = 500;
@@ -42,6 +42,10 @@ export function markAllRead(userId?: string): number {
   return markAllReadRepo(userId);
 }
 
+
+export function getEventContent(id: string, userId?: string) {
+  return getEventContentRepo(id, userId);
+}
 
 export function getEventForReply(id: string, userId?: string) {
   return getEventForReplyRepo(id, userId);

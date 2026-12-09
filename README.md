@@ -59,6 +59,19 @@ les réglages.
 
 `PUBLIC_BASE_URL` sert de base aux redirect URIs ; en production mets l'URL HTTPS publique.
 
+## IA (optionnel)
+
+Résumé des non-lus et brouillon de réponse suggéré, via une API compatible OpenAI
+(OpenAI, Groq, OpenRouter, Ollama local…). Sans clé, les boutons IA sont masqués.
+
+| Variables | Défaut | Rôle |
+|---|---|---|
+| `AI_API_KEY` | — | Clé du fournisseur (active l'IA) |
+| `AI_BASE_URL` | `https://api.openai.com/v1` | Endpoint compatible `/chat/completions` |
+| `AI_MODEL` | `gpt-4o-mini` | Modèle utilisé |
+
+Endpoints : `GET /api/ai/available`, `POST /api/ai/summary`, `POST /api/ai/draft/:eventId`.
+
 ## Ajouter une app
 
 1. Créer `server/src/connectors/monapp.connector.ts` (étendre `BaseConnector` :
@@ -69,9 +82,10 @@ les réglages.
 
 - Connecteurs : IMAP/SMTP (Gmail, Outlook, tout serveur) avec ou sans OAuth, Telegram (lecture + réponse),
   Slack (lecture + réponse), RSS/Atom, Google Agenda (lecture), webhook générique.
+- IA optionnelle : résumé des non-lus et brouillon de réponse (relu avant envoi).
 - Fil temps réel (SSE), catalogue d'apps, réponses depuis le fil, pièces jointes, comptes multi-utilisateurs.
 - Vérification de signature sur tous les webhooks ; en production, les secrets sont obligatoires (voir `.env.example`).
 
 ## À ajouter progressivement
 
-PostgreSQL · hébergement HTTPS · monitoring · WhatsApp Business · résumé IA · widget vocal · PWA · Capacitor · Tauri.
+PostgreSQL · hébergement HTTPS · monitoring · WhatsApp Business · transcription vocale · PWA · Capacitor · Tauri.

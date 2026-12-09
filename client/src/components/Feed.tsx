@@ -58,6 +58,37 @@ export function Feed({ view, onViewChange, appFilter, onAppChange, selectedId, o
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [aiAvailable, setAiAvailable] = useState(false);
+  const [summary, setSummary] = useState<{ text: string; count: number } | null>(null);
+  const [summarizing, setSummarizing] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/ai/available')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => setAiAvailable(!!data?.available))
+      .catch(() => {});
+  }, []);
+
+  async function summarizeUnread() {
+    setSummarizing(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/ai/summary', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ connector: appFilter || undefined }),
+      });
+      const data = await readJson(res);
+      if (!res.ok) throw new Error(data.error || `Erreur ${res.status}`);
+      setSummary(data.summary ? { text: data.summary, count: data.count } : null);
+      if (!data.summary) setError('Aucun message non lu à résumer.');
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setSummarizing(false);
+    }
+  }
 
   // « À répondre » : connecteurs qui savent envoyer une réponse (mail, Telegram).
   const replyable = (e: UnifiedEvent) => REPLYABLE.has(e.connector);
@@ -264,6 +295,11 @@ export function Feed({ view, onViewChange, appFilter, onAppChange, selectedId, o
           {unread > 0 && view !== 'unread' && (
             <button className="btn small" style={{ marginLeft: 'auto' }} onClick={markAllRead}>Tout marquer lu</button>
           )}
+          {aiAvailable && unread > 0 && (
+            <button className="btn small" onClick={summarizeUnread} disabled={summarizing}>
+              {summarizing ? 'Résumé…' : '✨ Résumer'}
+            </button>
+          )}
           {notifState !== 'granted' && notifState !== 'unsupported' && (
             <button
               className="btn small"
@@ -278,6 +314,17 @@ export function Feed({ view, onViewChange, appFilter, onAppChange, selectedId, o
         <p className="kb-hint">Raccourcis : <kbd>j</kbd>/<kbd>k</kbd> naviguer · <kbd>Entrée</kbd> ouvrir · <kbd>u</kbd> marquer lu · <kbd>Échap</kbd> fermer</p>
 
         {error && <p className="error small" style={{ margin: '0 1.25rem' }}>{error}</p>}
+
+        {summary && (
+          <section className="ai-summary" aria-label="Résumé IA des non-lus">
+            <div className="ai-summary-head">
+              <strong>✨ Résumé des non-lus</strong>
+              <span className="hint">{summary.count} message{summary.count > 1 ? 's' : ''}</span>
+              <button className="btn small" onClick={() => setSummary(null)} aria-label="Fermer le résumé">✕</button>
+            </div>
+            <p>{summary.text}</p>
+          </section>
+        )}
 
         <div className="feed-scroll">
           {loading ? (

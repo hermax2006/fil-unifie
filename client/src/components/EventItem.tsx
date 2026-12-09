@@ -316,6 +316,36 @@ function ReplySection({ event, app, showFields, onToggleFields, onSent }: {
   const [body, setBody] = useState('');
   const [sending, setSending] = useState(false);
   const [status, setStatus] = useState('');
+  const [aiAvailable, setAiAvailable] = useState(false);
+  const [drafting, setDrafting] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/ai/available')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => setAiAvailable(!!data?.available))
+      .catch(() => {});
+  }, []);
+
+  async function generateDraft() {
+    setDrafting(true);
+    setStatus('');
+    try {
+      const res = await fetch(`/api/ai/draft/${event.id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: '{}',
+      });
+      const data = await readJson(res);
+      if (!res.ok) throw new Error(data.error || `Erreur ${res.status}`);
+      setBody(data.draft);
+      setStatus('OK : brouillon généré — relis et modifie avant d’envoyer.');
+    } catch (err: any) {
+      setStatus(`Erreur : ${err.message}`);
+    } finally {
+      setDrafting(false);
+    }
+  }
 
   async function send() {
     setSending(true);
@@ -343,7 +373,15 @@ function ReplySection({ event, app, showFields, onToggleFields, onSent }: {
     <div className="reply-section">
       <div className="reply-label">
         Votre réponse
-        <span className="draft-badge" title="L'IA proposera un brouillon ici (à venir)">Brouillon suggéré</span>
+        <button
+          type="button"
+          className={`draft-badge${aiAvailable ? ' ready' : ''}`}
+          onClick={generateDraft}
+          disabled={!aiAvailable || drafting}
+          title={aiAvailable ? 'Générer un brouillon avec l’IA' : 'IA non configurée (AI_API_KEY)'}
+        >
+          {drafting ? 'Génération…' : '✨ Brouillon suggéré'}
+        </button>
       </div>
       <div className="reply-form">
         {showFields && event.connector === 'imap' && (

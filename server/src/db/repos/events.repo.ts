@@ -217,6 +217,32 @@ export interface EventForReply {
   userId?: string;
 }
 
+export interface EventContent {
+  id: string;
+  connector: string;
+  title?: string;
+  body: string;
+  author?: { id?: string; name: string };
+  occurredAt: string;
+}
+
+/** Contenu d'un événement (pour l'IA : résumé/brouillon) avec contrôle d'accès. */
+export function getEventContent(id: string, userId?: string): EventContent | undefined {
+  const row = (userId
+    ? db.prepare(`
+        SELECT id, connector_id as connector, title, body, author_json, occurred_at as occurredAt, user_id as userId
+        FROM events WHERE id = ? AND (user_id = ? OR user_id IS NULL)
+      `).get(id, userId)
+    : db.prepare(`
+        SELECT id, connector_id as connector, title, body, author_json, occurred_at as occurredAt
+        FROM events WHERE id = ?
+      `).get(id)) as any;
+  if (!row) return undefined;
+  let author: { id?: string; name: string } | undefined;
+  try { author = row.author_json ? JSON.parse(row.author_json) : undefined; } catch { author = undefined; }
+  return { id: row.id, connector: row.connector, title: row.title ?? undefined, body: row.body ?? '', author, occurredAt: row.occurredAt };
+}
+
 /** Récupère un événement avec les champs nécessaires pour y répondre. */
 export function getEventForReply(id: string, userId?: string): EventForReply | undefined {
   const row = (userId
