@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import type { UnifiedEvent } from '@fil/shared';
 import { readJson } from '../api.js';
 import { EventCard, EventPanel, REPLYABLE } from './EventItem.js';
+import { AiSummary } from './AiSummary.js';
 import { notify, permission, request } from '../notifications.js';
 
 /** Vues du fil : Tous / Non lus / À répondre (maquette). */
@@ -296,7 +297,7 @@ export function Feed({ view, onViewChange, appFilter, onAppChange, selectedId, o
             <button className="btn small" style={{ marginLeft: 'auto' }} onClick={markAllRead}>Tout marquer lu</button>
           )}
           {aiAvailable && unread > 0 && (
-            <button className="btn small" onClick={summarizeUnread} disabled={summarizing}>
+            <button className="btn small ai-summary-trigger" onClick={summarizeUnread} disabled={summarizing}>
               {summarizing ? 'Résumé…' : '✨ Résumer'}
             </button>
           )}
@@ -314,17 +315,6 @@ export function Feed({ view, onViewChange, appFilter, onAppChange, selectedId, o
         <p className="kb-hint">Raccourcis : <kbd>j</kbd>/<kbd>k</kbd> naviguer · <kbd>Entrée</kbd> ouvrir · <kbd>u</kbd> marquer lu · <kbd>Échap</kbd> fermer</p>
 
         {error && <p className="error small" style={{ margin: '0 1.25rem' }}>{error}</p>}
-
-        {summary && (
-          <section className="ai-summary" aria-label="Résumé IA des non-lus">
-            <div className="ai-summary-head">
-              <strong>✨ Résumé des non-lus</strong>
-              <span className="hint">{summary.count} message{summary.count > 1 ? 's' : ''}</span>
-              <button className="btn small" onClick={() => setSummary(null)} aria-label="Fermer le résumé">✕</button>
-            </div>
-            <p>{summary.text}</p>
-          </section>
-        )}
 
         <div className="feed-scroll">
           {loading ? (
@@ -360,6 +350,12 @@ export function Feed({ view, onViewChange, appFilter, onAppChange, selectedId, o
           )}
         </div>
       </div>
+
+      {!selected && summary && (
+        <aside className="ai-summary-panel" aria-label="Résumé IA des non-lus">
+          <AiSummary summary={summary} onClose={() => setSummary(null)} />
+        </aside>
+      )}
 
       {/* Panneau détail : 3e colonne (desktop) / plein écran (mobile, via CSS) */}
       {selected && (
