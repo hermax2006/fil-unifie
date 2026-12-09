@@ -31,7 +31,7 @@ aiRouter.post('/ai/summary', isProd ? requireAuth : attachUser, validateBody(sum
         { role: 'system', content: prompt.system },
         { role: 'user', content: prompt.user },
       ],
-      { maxTokens: 600, temperature: 0.2 },
+      { maxTokens: 2000, temperature: 0.2 },
     );
     return void res.json({ summary, count: prompt.included });
   } catch (err) {
@@ -54,7 +54,7 @@ aiRouter.post('/ai/draft/:eventId', isProd ? requireAuth : attachUser, async (re
         { role: 'system', content: prompt.system },
         { role: 'user', content: prompt.user },
       ],
-      { maxTokens: 400, temperature: 0.4 },
+      { maxTokens: 1200, temperature: 0.4 },
     );
     return void res.json({ draft });
   } catch (err) {
