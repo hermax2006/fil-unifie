@@ -47,7 +47,7 @@ export class SlackConnector extends BaseConnector {
     const e = b?.event;
     if (b?.type !== 'event_callback' || !e) return [];
     if (e.type !== 'message' && e.type !== 'app_mention') return [];
-    if (e.subtype || !e.text) return []; // ignore éditions, bots, etc.
+    if (e.subtype || e.bot_id || !e.text) return []; // ignore éditions, messages de bots (dont les nôtres), etc.
     const channel = asString(e.channel) ?? 'inconnu';
     return [{
       connector: this.info.id,

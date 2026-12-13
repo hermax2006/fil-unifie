@@ -74,4 +74,25 @@ describe('SlackConnector', () => {
   it('handles url_verification handshake', () => {
     expect(c.handshake(wr({}, { type: 'url_verification', challenge: 'abc' }))).toEqual({ challenge: 'abc' });
   });
+
+  const event = (e: Record<string, unknown>) => ({ type: 'event_callback', event: e });
+
+  it('normalise un message de canal', () => {
+    const ev = c.normalize(wr({}, event({ type: 'message', channel: 'C1', user: 'U1', text: 'salut', ts: '1700000000.000100' })), 'acc');
+    expect(ev).toHaveLength(1);
+    expect(ev[0].externalId).toBe('slack:C1:1700000000.000100');
+    expect(ev[0].kind).toBe('message');
+    expect(ev[0].body).toBe('salut');
+    expect(ev[0].occurredAt).toBe('2023-11-14T22:13:20.000Z');
+  });
+
+  it('ignore les messages de bots et les sous-types', () => {
+    expect(c.normalize(wr({}, event({ type: 'message', text: 'bot', bot_id: 'B1', channel: 'C1', ts: '1' })), 'acc')).toHaveLength(0);
+    expect(c.normalize(wr({}, event({ type: 'message', text: 'edit', subtype: 'message_changed', channel: 'C1', ts: '1' })), 'acc')).toHaveLength(0);
+  });
+
+  it('classe les mentions comme telles', () => {
+    const ev = c.normalize(wr({}, event({ type: 'app_mention', channel: 'C1', user: 'U1', text: '<@B1> coucou', ts: '1700000000.000200' })), 'acc');
+    expect(ev[0]?.kind).toBe('mention');
+  });
 });
