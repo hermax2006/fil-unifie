@@ -19,6 +19,7 @@ export function App() {
   const [user, setUser] = useState<User>(null);
   const [onboarding, setOnboarding] = useState<'loading' | 'show' | 'hide'>('loading');
   const [settingsConnector, setSettingsConnector] = useState<string | null>(null);
+  const [failedConnectors, setFailedConnectors] = useState<string[]>([]);
 
   // Vues du fil + filtre par app (sidebar / menu radial) + sélection (panneau détail).
   const [view, setView] = useState<FeedView>('all');
@@ -92,6 +93,14 @@ export function App() {
         if (!Array.isArray(list)) return [];
         const ids = Array.from(new Set(list.map((c) => c.connectorId as string)));
         setUserConnectors((prev) => (prev.length === ids.length && prev.every((v, i) => v === ids[i]) ? prev : ids));
+        // On ne signale que les erreurs d'authentification (pas les pannes réseau passagères).
+        const authError = /jeton|token|oauth|expir|révoqu|revoked|invalid_grant|unauthorized|401|authentif/i;
+        const failed = Array.from(new Set(
+          list
+            .filter((c) => c.lastRun?.status === 'error' && authError.test(c.lastRun?.error ?? ''))
+            .map((c) => c.connectorId as string),
+        ));
+        setFailedConnectors(failed);
       })
       .catch(() => {});
   }, [user, tab]);
@@ -208,6 +217,19 @@ export function App() {
 
       {/* Contenu */}
       <main style={{ minWidth: 0 }}>
+        {failedConnectors.length > 0 && (
+          <div className="notice error" role="status">
+            <span>
+              {failedConnectors.map((c) => appLabel(c)).join(', ')} : synchronisation en échec (jeton expiré ou révoqué).
+            </span>
+            <button
+              className="btn small"
+              onClick={() => { setSettingsConnector(failedConnectors[0]); setTab('settings'); }}
+            >
+              Reconnecter
+            </button>
+          </div>
+        )}
         {oauthNotice && (
           <div className={`notice ${oauthNotice.includes('✅') ? 'success' : 'error'}`} role="status">
             <span>{oauthNotice}</span>

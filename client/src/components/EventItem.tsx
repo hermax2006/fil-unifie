@@ -101,22 +101,47 @@ function toParagraphs(text: string): string[] {
   return out;
 }
 
-/** Texte avec URLs cliquables (libellé raccourci pour ne pas casser la mise en page). */
+const MD_LINK_RE = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
+
+function shortUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.hostname}${u.pathname === '/' ? '' : u.pathname.slice(0, 28)}${url.length > 56 ? '…' : ''}`;
+  } catch {
+    return url.slice(0, 56) + '…';
+  }
+}
+
+/** Texte avec URLs cliquables (y compris les liens Markdown `[libellé](url)`). */
 function Linkified({ text }: { text: string }) {
+  const clean = text.replace(/<(https?:\/\/[^>\s]+)>/g, '$1');
+  const nodes: JSX.Element[] = [];
+  let last = 0;
+  let key = 0;
+
+  for (const match of clean.matchAll(MD_LINK_RE)) {
+    const index = match.index ?? 0;
+    if (index > last) {
+      nodes.push(<PlainLinks key={key++} text={clean.slice(last, index)} />);
+    }
+    nodes.push(
+      <a key={key++} className="msg-link" href={match[2]} target="_blank" rel="noreferrer" title={match[2]}>
+        {match[1]}
+      </a>,
+    );
+    last = index + match[0].length;
+  }
+  if (last < clean.length) nodes.push(<PlainLinks key={key++} text={clean.slice(last)} />);
+  return <>{nodes}</>;
+}
+
+function PlainLinks({ text }: { text: string }) {
   const parts = text.split(URL_RE);
   return (
     <>
-      {parts.map((part, i) => {
-        if (i % 2 === 0) return <span key={i}>{part}</span>;
-        let label = part;
-        try {
-          const u = new URL(part);
-          label = `${u.hostname}${u.pathname === '/' ? '' : u.pathname.slice(0, 28)}${part.length > 56 ? '…' : ''}`;
-        } catch { label = part.slice(0, 56) + '…'; }
-        return (
-          <a key={i} className="msg-link" href={part} target="_blank" rel="noreferrer" title={part}>{label}</a>
-        );
-      })}
+      {parts.map((part, i) => (i % 2 === 0
+        ? <span key={i}>{part}</span>
+        : <a key={i} className="msg-link" href={part} target="_blank" rel="noreferrer" title={part}>{shortUrl(part)}</a>))}
     </>
   );
 }
@@ -175,6 +200,17 @@ export function MessageBody({ text }: { text: string }) {
 
 /* ---------- Carte du fil (maquette : point, auteur, badge app, extrait, heure) ---------- */
 
+/** Aperçu lisible : retire le Markdown, les liens bruts et les URLs entre chevrons. */
+function previewText(text: string): string {
+  return text
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1')
+    .replace(/<(https?:\/\/[^>\s]+)>/g, '')
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/\(\s*\)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function EventCard({ event, selected, onSelect }: {
   event: UnifiedEvent;
   selected?: boolean;
@@ -198,7 +234,7 @@ export function EventCard({ event, selected, onSelect }: {
         <span className="event-time">{fmtTime(event.receivedAt)}</span>
       </div>
       {event.title && <div className="event-title">{event.title}</div>}
-      <div className="event-body">{event.body}</div>
+      <div className="event-body">{previewText(event.body)}</div>
     </li>
   );
 }

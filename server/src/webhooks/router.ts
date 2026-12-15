@@ -5,6 +5,8 @@ import { enqueueEvent } from '../queues/index.js';
 import { resolveEndpoint } from './endpoint-resolver.js';
 import { decryptWebhookSecret } from './secret-manager.js';
 import { findAccountById } from '../db/repos/accounts.repo.js';
+import { findActiveConnection } from '../db/repos/connections.repo.js';
+import { freshConnectionTokens } from '../oauth/tokens.js';
 import { recordDelivery } from '../db/repos/webhook-deliveries.repo.js';
 
 /** IP source pour l'historique des livraisons. */
@@ -61,7 +63,17 @@ webhooksRouter.post('/w/:pathToken', async (req, res) => {
     return void res.json(handshake);
   }
 
-  const events = connector.normalize(wr, endpoint.account_id);
+  let events = connector.normalize(wr, endpoint.account_id);
+  // Enrichissement facultatif (ex. nom affiché Slack) : jamais bloquant.
+  try {
+    const connection = findActiveConnection(endpoint.account_id, endpoint.connector_id);
+    if (connection) {
+      const tokens = await freshConnectionTokens(connection);
+      events = await connector.enrich(events, { accountId: endpoint.account_id, tokens });
+    }
+  } catch {
+    // On garde les événements normalisés tels quels.
+  }
   const userId = findAccountById(endpoint.account_id)?.user_id ?? null;
   await Promise.all(events.map((event) => enqueueEvent(event, userId)));
   recordDelivery({

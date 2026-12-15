@@ -62,6 +62,12 @@ export interface ReplyResult {
   messageId?: string;
 }
 
+/** Contexte d'enrichissement (ex. résolution des noms d'auteurs via l'API distante). */
+export interface EnrichContext {
+  accountId: string;
+  tokens: Record<string, unknown> | null;
+}
+
 /** Chaque app du catalogue est un module qui étend cette classe. */
 export abstract class BaseConnector {
   abstract readonly info: ConnectorInfo;
@@ -78,6 +84,14 @@ export abstract class BaseConnector {
 
   /** Transforme la requête reçue en événements au format commun. */
   abstract normalize(req: WebhookRequest, accountId: string): NewEvent[];
+
+  /**
+   * Enrichissement facultatif après normalisation (ex. nom lisible d'un auteur).
+   * Échec silencieux côté appelant : l'événement brut reste utilisable.
+   */
+  async enrich(events: NewEvent[], _ctx: EnrichContext): Promise<NewEvent[]> {
+    return events;
+  }
 
   /**
    * Interroge la source distante et renvoie les nouveaux événements.

@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { NewEvent } from '@fil/shared';
-import { BaseConnector, header, type ReplyContext, type ReplyResult, type WebhookRequest } from './base.connector.js';
+import { BaseConnector, header, type EnrichContext, type ReplyContext, type ReplyResult, type WebhookRequest } from './base.connector.js';
 
 function asString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
@@ -59,6 +59,41 @@ export class SlackConnector extends BaseConnector {
       url: `https://slack.com/app_redirect?channel=${encodeURIComponent(channel)}`,
       occurredAt: new Date(Number(e.ts) * 1000).toISOString(),
     }];
+  }
+
+  private readonly names = new Map<string, { name: string; at: number }>();
+
+  /** Remplace `@U123…` par le nom affiché Slack (cache 1 h). */
+  override async enrich(events: NewEvent[], ctx: EnrichContext): Promise<NewEvent[]> {
+    const token = asString(ctx.tokens?.accessToken) ?? asString(ctx.tokens?.botToken);
+    if (!token) return events;
+    const ids = [...new Set(events.map((e) => e.author?.id).filter((id): id is string => !!id && id.startsWith('U')))].slice(0, 8);
+    if (ids.length === 0) return events;
+
+    const names = new Map<string, string>();
+    await Promise.all(ids.map(async (id) => {
+      const cached = this.names.get(id);
+      if (cached && Date.now() - cached.at < 3_600_000) return void names.set(id, cached.name);
+      try {
+        const res = await fetch(`https://slack.com/api/users.info?user=${encodeURIComponent(id)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = (await res.json().catch(() => ({}))) as any;
+        const profile = data?.user?.profile;
+        const name = asString(profile?.display_name) ?? asString(profile?.real_name) ?? asString(data?.user?.real_name) ?? asString(data?.user?.name);
+        if (data?.ok && name) {
+          this.names.set(id, { name, at: Date.now() });
+          names.set(id, name);
+        }
+      } catch {
+        // Pas bloquant : on garde l'identifiant brut.
+      }
+    }));
+
+    return events.map((e) => {
+      const name = e.author?.id ? names.get(e.author.id) : undefined;
+      return name && e.author ? { ...e, author: { ...e.author, name } } : e;
+    });
   }
 
   async reply(ctx: ReplyContext): Promise<ReplyResult> {

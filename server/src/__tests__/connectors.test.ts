@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createHmac } from 'node:crypto';
 import { WebhookConnector } from '../connectors/webhook.connector.js';
 import { TelegramConnector } from '../connectors/telegram.connector.js';
@@ -94,5 +94,16 @@ describe('SlackConnector', () => {
   it('classe les mentions comme telles', () => {
     const ev = c.normalize(wr({}, event({ type: 'app_mention', channel: 'C1', user: 'U1', text: '<@B1> coucou', ts: '1700000000.000200' })), 'acc');
     expect(ev[0]?.kind).toBe('mention');
+  });
+
+  it('enrichit le nom d’auteur via users.info', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      ok: true,
+      user: { name: 'hermann', real_name: 'Hermann K', profile: { display_name: 'Hermann', real_name: 'Hermann K' } },
+    }))));
+    const ev = c.normalize(wr({}, event({ type: 'message', channel: 'C1', user: 'U0CRLHDSD5M', text: 'salut', ts: '1700000000.000300' })), 'acc');
+    const [out] = await c.enrich(ev, { accountId: 'acc', tokens: { accessToken: 'xoxb-test' } });
+    expect(out.author?.name).toBe('Hermann');
+    vi.unstubAllGlobals();
   });
 });

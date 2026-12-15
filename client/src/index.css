@@ -305,6 +305,7 @@ body {
   font: inherit;
   font-size: 0.88rem;
   font-weight: 500;
+  white-space: nowrap;
 }
 .chip:hover { border-color: var(--accent); color: var(--accent); }
 .chip.active {
@@ -1035,9 +1036,19 @@ code, kbd { font-family: 'JetBrains Mono', ui-monospace, monospace; }
     flex: none;
   }
 
-  .chips { padding: 0 1.25rem 0.75rem; position: sticky; top: 66px; z-index: 29; background: var(--bg); }
-  /* Mobile : les actions secondaires passent dans le menu avatar */
-  .chips .btn { display: none; }
+  .chips {
+    padding: 0 1.25rem 0.75rem;
+    position: sticky;
+    top: 66px;
+    z-index: 29;
+    background: var(--bg);
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .chips::-webkit-scrollbar { display: none; }
+  /* Mobile : actions secondaires accessibles, la rangée défile horizontalement. */
+  .chips .btn { display: inline-flex; flex: none; font-size: 0.78rem; padding: 0.38rem 0.62rem; }
   .kb-hint { display: none; }
   .feed-scroll { padding-bottom: 8rem; } /* place pour le FAB radial */
 
@@ -1216,8 +1227,4 @@ code, kbd { font-family: 'JetBrains Mono', ui-monospace, monospace; }
     padding: 1.15rem 1.1rem;
     animation: ai-summary-in 0.3s ease both;
   }
-}
-
-@media (max-width: 900px) {
-  .chips .btn.ai-summary-trigger { display: inline-flex; }
 }
