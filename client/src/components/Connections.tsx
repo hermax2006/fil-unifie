@@ -635,6 +635,23 @@ export function Connections({ user, initialConnector }: { user?: User; initialCo
                 )}
               </div>
               <div className="result-actions">
+                {c.needsReconnect && c.connectorId === 'gcal' && (
+                  <button className="btn small" onClick={() => { window.location.href = '/auth/google/calendar/start'; }}>
+                    Reconnecter Google Agenda
+                  </button>
+                )}
+                {c.needsReconnect && c.connectorId === 'imap' && (
+                  <button
+                    className="btn small"
+                    onClick={() => {
+                      if (oauthProviders.google && c.config?.host === 'imap.gmail.com') window.location.href = '/auth/google/start';
+                      else if (oauthProviders.microsoft && c.config?.host === 'outlook.office365.com') window.location.href = '/auth/microsoft/start';
+                      else changePassword(c.id);
+                    }}
+                  >
+                    Reconnecter {(c.config?.host === 'outlook.office365.com' ? 'Outlook' : 'Gmail')}
+                  </button>
+                )}
                 {(c.connectorId === 'imap' || c.connectorId === 'telegram') && (
                   <button className="btn small" onClick={() => testConnection(c.id)} disabled={connTestingId === c.id}>
                     {connTestingId === c.id ? 'Test...' : 'Tester'}

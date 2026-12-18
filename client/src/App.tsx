@@ -222,12 +222,21 @@ export function App() {
             <span>
               {failedConnectors.map((c) => appLabel(c)).join(', ')} : synchronisation en échec (jeton expiré ou révoqué).
             </span>
-            <button
-              className="btn small"
-              onClick={() => { setSettingsConnector(failedConnectors[0]); setTab('settings'); }}
-            >
-              Reconnecter
-            </button>
+            <span className="result-actions">
+              {failedConnectors.map((c) => (
+                <button
+                  key={c}
+                  className="btn small"
+                  onClick={() => {
+                    if (c === 'gcal') window.location.href = '/auth/google/calendar/start';
+                    else if (c === 'imap') window.location.href = '/auth/google/start';
+                    else { setSettingsConnector(c); setTab('settings'); }
+                  }}
+                >
+                  Reconnecter {appLabel(c)}
+                </button>
+              ))}
+            </span>
           </div>
         )}
         {oauthNotice && (
