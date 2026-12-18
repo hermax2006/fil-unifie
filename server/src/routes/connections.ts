@@ -100,7 +100,11 @@ connectionsRouter.get('/connector-connections', isProd ? requireAuth : attachUse
   const { listConnections } = await import('../db/repos/connections.repo.js');
   return res.json(listConnections(accountId).map((c) => {
     const sync = getSyncState(c.id);
-    const run = getLatestSyncRun(c.id);
+    const latestRun = getLatestSyncRun(c.id);
+    // Un polling réussi (même sans nouvel événement) invalide une ancienne erreur.
+    const run = latestRun && (!sync?.last_polled_at || latestRun.started_at >= sync.last_polled_at)
+      ? latestRun
+      : null;
     return {
       id: c.id,
       connectorId: c.connector_id,

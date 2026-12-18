@@ -6,7 +6,7 @@ import { config } from '../config/index.js';
 import { enqueueEvent } from './index.js';
 
 /** État de backoff par connexion, en mémoire. */
-type BackoffState = { failures: number; nextAttemptAt: number };
+type BackoffState = { failures: number; nextAttemptAt: number; lastFailureAt: number };
 const backoff = new Map<string, BackoffState>();
 let timer: NodeJS.Timeout | undefined;
 let running = false;
@@ -102,7 +102,17 @@ export async function pollAllConnections(): Promise<void> {
   running = true;
   try {
     for (const row of listActiveConnectionsForPolling()) {
-      const state = backoff.get(row.id);
+      let state = backoff.get(row.id);
+      // Le compte vient d'être reconnecté (jeton/config mis à jour après le dernier
+      // échec) : on repart immédiatement, sans attendre la fin du backoff.
+      if (state) {
+        const updatedRaw = row.updated_at.includes('T') ? row.updated_at : `${row.updated_at.replace(' ', 'T')}Z`;
+        const updatedMs = Date.parse(updatedRaw);
+        if (Number.isFinite(updatedMs) && updatedMs > state.lastFailureAt) {
+          backoff.delete(row.id);
+          state = undefined;
+        }
+      }
       if (state && Date.now() < state.nextAttemptAt) continue;
 
       try {
@@ -112,7 +122,7 @@ export async function pollAllConnections(): Promise<void> {
       } catch (err) {
         const failures = (state?.failures ?? 0) + 1;
         const delay = computeBackoffMs(failures, config.pollBackoffBaseMs, config.pollBackoffMaxMs);
-        backoff.set(row.id, { failures, nextAttemptAt: Date.now() + delay });
+        backoff.set(row.id, { failures, nextAttemptAt: Date.now() + delay, lastFailureAt: Date.now() });
         console.error(
           `Polling ${row.connector_id} (${row.id}) a échoué ` +
           `(tentative ${failures}, prochaine dans ${Math.round(delay / 1000)} s): ${errorMessage(err)}`,

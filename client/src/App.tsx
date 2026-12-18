@@ -84,24 +84,35 @@ export function App() {
     refreshUser();
   }, []);
 
-  // Apps connectées : rechargées à chaque retour sur un onglet pour rester à jour.
+  // Apps connectées : rechargées au retour sur un onglet et toutes les 15 s pour
+  // que le bandeau de reconnexion disparaisse dès que la synchro repart.
   useEffect(() => {
-    if (!user?.accountId) return setUserConnectors([]);
-    fetch(`/api/connections/connector-connections?accountId=${user.accountId}`, { credentials: 'include' })
-      .then((res) => (res.ok ? readJson<any[]>(res) : []))
-      .then((list) => {
-        if (!Array.isArray(list)) return [];
-        const ids = Array.from(new Set(list.map((c) => c.connectorId as string)));
-        setUserConnectors((prev) => (prev.length === ids.length && prev.every((v, i) => v === ids[i]) ? prev : ids));
-        // On ne signale que les erreurs d'authentification (pas les pannes réseau passagères).
-        const failed = Array.from(new Set(
-          list
-            .filter((c) => c.needsReconnect)
-            .map((c) => c.connectorId as string),
-        ));
-        setFailedConnectors(failed);
-      })
-      .catch(() => {});
+    if (!user?.accountId) {
+      setUserConnectors([]);
+      setFailedConnectors([]);
+      return;
+    }
+    let cancelled = false;
+    const load = () => {
+      fetch(`/api/connections/connector-connections?accountId=${user.accountId}`, { credentials: 'include' })
+        .then((res) => (res.ok ? readJson<any[]>(res) : []))
+        .then((list) => {
+          if (cancelled || !Array.isArray(list)) return;
+          const ids = Array.from(new Set(list.map((c) => c.connectorId as string)));
+          setUserConnectors((prev) => (prev.length === ids.length && prev.every((v, i) => v === ids[i]) ? prev : ids));
+          // On ne signale que les erreurs d'authentification (pas les pannes réseau passagères).
+          const failed = Array.from(new Set(
+            list
+              .filter((c) => c.needsReconnect)
+              .map((c) => c.connectorId as string),
+          ));
+          setFailedConnectors((prev) => (prev.length === failed.length && prev.every((v, i) => v === failed[i]) ? prev : failed));
+        })
+        .catch(() => {});
+    };
+    load();
+    const timer = setInterval(load, 15000);
+    return () => { cancelled = true; clearInterval(timer); };
   }, [user, tab]);
 
   // Onboarding : montré une fois, tant qu'aucune connexion n'existe.
