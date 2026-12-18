@@ -51,6 +51,23 @@ function connectionFrom(ctx: PollContext) {
 }
 
 /** Sujet de réponse sans empiler les « Re: ». */
+/** Curseur UID d'un dossier : `uid:<uidvalidity>:<dernier_uid_traité>`. */
+export function formatUidCursor(uidValidity: string, lastUid: number): string {
+  return `uid:${uidValidity}:${lastUid}`;
+}
+
+/** Relit un curseur UID ; renvoie undefined pour un ancien curseur ISO (date). */
+export function parseUidCursor(cursor: string | undefined): { uidValidity: string; lastUid: number } | undefined {
+  if (!cursor || !cursor.startsWith('uid:')) return undefined;
+  const rest = cursor.slice(4);
+  const sep = rest.lastIndexOf(':');
+  if (sep <= 0) return undefined;
+  const uidValidity = rest.slice(0, sep);
+  const lastUid = Number(rest.slice(sep + 1));
+  if (!uidValidity || !Number.isInteger(lastUid) || lastUid < 0) return undefined;
+  return { uidValidity, lastUid };
+}
+
 export function replySubject(original?: string): string {
   const title = original?.trim();
   if (!title) return 'Re: (sans objet)';
@@ -252,11 +269,14 @@ export class ImapConnector extends BaseConnector {
       for (const mailbox of mailboxes) {
         if (events.length >= 20) break;
 
-        // Curseur PAR dossier : on ne rattrape que le nouveau contenu de CE dossier.
-        // (Fenêtre de 24 h de marge : les doublons sont éliminés par dedup_key.)
-        const mailboxCursor = ctx.resources?.[`mailbox:${mailbox}`] ?? ctx.lastPolledAt;
-        const since = mailboxCursor
-          ? new Date(new Date(mailboxCursor).getTime() - 24 * 60 * 60 * 1000)
+        const resource = `mailbox:${mailbox}`;
+        const rawCursor = ctx.resources?.[resource];
+        const uidCursor = parseUidCursor(rawCursor);
+        // Ancien curseur (date ISO) ou aucun : fenêtre de 24 h / 7 jours.
+        // Les doublons restent éliminés par dedup_key.
+        const dateCursor = rawCursor && !uidCursor ? rawCursor : ctx.lastPolledAt;
+        const since = dateCursor
+          ? new Date(new Date(dateCursor).getTime() - 24 * 60 * 60 * 1000)
           : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
         let lock;
@@ -268,69 +288,107 @@ export class ImapConnector extends BaseConnector {
         }
 
         let latestInternalDate: string | undefined;
+        let resumeUid: number | undefined;
+        let uidValidity: string | undefined;
+        let uidNext: number | undefined;
+        let maxUid = 0;
+        let skipFetch = false;
 
         try {
-          for await (const message of client.fetch(
-            { since },
-            { envelope: true, source: true, internalDate: true, uid: true },
-            { uid: true },
-          )) {
-            if (events.length >= 20) break;
+          // Le dossier est ouvert : on récupère son UIDVALIDITY / UIDNEXT.
+          const box = client.mailbox;
+          if (box && typeof box === 'object') {
+            if (box.uidValidity !== undefined) uidValidity = String(box.uidValidity);
+            if (typeof box.uidNext === 'number') uidNext = box.uidNext;
+          }
+          // Le curseur UID n'est valable que pour le même UIDVALIDITY
+          // (sinon les UID du dossier ont été réinitialisés).
+          if (uidCursor && uidValidity && uidCursor.uidValidity === uidValidity) {
+            resumeUid = uidCursor.lastUid;
+            maxUid = resumeUid;
+          }
 
-            const envelope = message.envelope;
-            const subject = asString(envelope?.subject) ?? '(sans objet)';
-            const from = envelope?.from?.[0];
-            let body = subject;
-            let attachments: EventAttachment[] | undefined;
-
-            if (message.source) {
-              try {
-                const parsed = await simpleParser(message.source);
-                const htmlText = typeof parsed.html === 'string' ? parsed.html.replace(/<[^>]*>/g, ' ') : undefined;
-                body = asString(parsed.text) ?? asString(htmlText) ?? subject;
-                const list = (parsed.attachments ?? [])
-                  .slice(0, 20)
-                  .map((a, i) => ({
-                    filename: a.filename || 'pièce jointe',
-                    contentType: a.contentType || undefined,
-                    size: a.size || undefined,
-                    // Où retrouver le contenu si l'utilisateur veut le télécharger.
-                    mailbox,
-                    uid: message.uid,
-                    index: i,
-                  }));
-                if (list.length > 0) attachments = list;
-              } catch {
-                // Message MIME illisible : on garde l'objet comme corps.
-              }
+          // Plage de séquence : UID après le curseur jusqu'au dernier existant.
+          // Si rien de nouveau, on ne refait pas de requête.
+          let range: { since: Date } | string = { since };
+          if (resumeUid !== undefined && uidNext !== undefined) {
+            if (resumeUid >= uidNext - 1) {
+              skipFetch = true;
+            } else {
+              range = `${resumeUid + 1}:${uidNext - 1}`;
             }
+          }
 
-            const occurredAt =
-              toIso(message.internalDate) ??
-              toIso(envelope?.date) ??
-              now;
+          if (!skipFetch) {
+            for await (const message of client.fetch(
+              range,
+              { envelope: true, source: true, internalDate: true, uid: true },
+              { uid: true },
+            )) {
+              if (events.length >= 20) break;
+              if (typeof message.uid === 'number') maxUid = Math.max(maxUid, message.uid);
 
-            // Le curseur du dossier avance jusqu'au message le plus récent vu.
-            if (!latestInternalDate || occurredAt > latestInternalDate) latestInternalDate = occurredAt;
+              const envelope = message.envelope;
+              const subject = asString(envelope?.subject) ?? '(sans objet)';
+              const from = envelope?.from?.[0];
+              let body = subject;
+              let attachments: EventAttachment[] | undefined;
 
-            events.push({
-              connector: this.info.id,
-              accountId: ctx.accountId,
-              externalId: asString(envelope?.messageId) ?? `uid:${message.uid}`,
-              kind: 'message',
-              author: from ? { id: from.address, name: from.name || from.address || 'inconnu' } : undefined,
-              title: subject,
-              body: body.slice(0, 20000),
-              attachments,
-              occurredAt,
-            });
+              if (message.source) {
+                try {
+                  const parsed = await simpleParser(message.source);
+                  const htmlText = typeof parsed.html === 'string' ? parsed.html.replace(/<[^>]*>/g, ' ') : undefined;
+                  body = asString(parsed.text) ?? asString(htmlText) ?? subject;
+                  const list = (parsed.attachments ?? [])
+                    .slice(0, 20)
+                    .map((a, i) => ({
+                      filename: a.filename || 'pièce jointe',
+                      contentType: a.contentType || undefined,
+                      size: a.size || undefined,
+                      mailbox,
+                      uid: message.uid,
+                      index: i,
+                    }));
+                  if (list.length > 0) attachments = list;
+                } catch {
+                  // Message MIME illisible : on garde l'objet comme corps.
+                }
+              }
+
+              const occurredAt =
+                toIso(message.internalDate) ??
+                toIso(envelope?.date) ??
+                now;
+
+              if (!latestInternalDate || occurredAt > latestInternalDate) latestInternalDate = occurredAt;
+
+              events.push({
+                connector: this.info.id,
+                accountId: ctx.accountId,
+                externalId: asString(envelope?.messageId) ?? `uid:${message.uid}`,
+                kind: 'message',
+                author: from ? { id: from.address, name: from.name || from.address || 'inconnu' } : undefined,
+                title: subject,
+                body: body.slice(0, 20000),
+                attachments,
+                occurredAt,
+              });
+            }
           }
         } finally {
           lock.release();
         }
 
-        if (latestInternalDate) {
-          resourceCursors.push({ resource: `mailbox:${mailbox}`, cursor: latestInternalDate });
+        // Curseur avancé : UID du dernier message vu, sinon UIDNEXT - 1 (dossier vide
+        // ou rien de neuf). Repli sur la date si UIDVALIDITY indisponible.
+        if (uidValidity) {
+          const lastUid =
+            maxUid > 0
+              ? maxUid
+              : resumeUid ?? (uidNext !== undefined && uidNext > 1 ? uidNext - 1 : 0);
+          resourceCursors.push({ resource, cursor: formatUidCursor(uidValidity, lastUid) });
+        } else if (latestInternalDate) {
+          resourceCursors.push({ resource, cursor: latestInternalDate });
         }
       }
     } finally {

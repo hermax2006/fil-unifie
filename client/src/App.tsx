@@ -170,6 +170,7 @@ export function App() {
       </button>
       <button
         className={`nav-item${tab === 'feed' && view === 'reply' ? ' active' : ''}`}
+        title="Messages non lus provenant d'apps où tu peux répondre"
         onClick={() => goFeed('reply', '')}
       >
         À répondre <span className="nav-count">{unreadReply}</span>
