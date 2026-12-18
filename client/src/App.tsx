@@ -94,10 +94,9 @@ export function App() {
         const ids = Array.from(new Set(list.map((c) => c.connectorId as string)));
         setUserConnectors((prev) => (prev.length === ids.length && prev.every((v, i) => v === ids[i]) ? prev : ids));
         // On ne signale que les erreurs d'authentification (pas les pannes réseau passagères).
-        const authError = /jeton|token|oauth|expir|révoqu|revoked|invalid_grant|unauthorized|401|authentif/i;
         const failed = Array.from(new Set(
           list
-            .filter((c) => c.lastRun?.status === 'error' && authError.test(c.lastRun?.error ?? ''))
+            .filter((c) => c.needsReconnect)
             .map((c) => c.connectorId as string),
         ));
         setFailedConnectors(failed);

@@ -12,6 +12,7 @@ type ConnectorConnection = {
   updatedAt: string;
   lastPolledAt?: string | null;
   lastRun?: { status: string; at: string; error: string | null } | null;
+  needsReconnect?: boolean;
 };
 
 /** Réglages techniques connus des grands fournisseurs : l'utilisateur n'a qu'à saisir son adresse. */
@@ -575,6 +576,39 @@ export function Connections({ user, initialConnector }: { user?: User; initialCo
 
       {connError && <p className="error">{connError}</p>}
 
+      {connections.some((c) => c.needsReconnect) && (
+        <div className="notice error reconnect-panel" role="alert">
+          <span>Jeton expiré ou révoqué : reconnecte les comptes suivants pour relancer la synchronisation.</span>
+          <div className="result-actions">
+            {connections.filter((c) => c.needsReconnect && c.connectorId === 'imap').map((c) => (
+              <button
+                key={c.id}
+                className="btn"
+                onClick={() => {
+                  if (oauthProviders.google && c.config?.host === 'imap.gmail.com') {
+                    window.location.href = '/auth/google/start';
+                  } else if (oauthProviders.microsoft && c.config?.host === 'outlook.office365.com') {
+                    window.location.href = '/auth/microsoft/start';
+                  } else {
+                    changePassword(c.id);
+                  }
+                }}
+              >
+                Reconnecter {c.config?.host === 'outlook.office365.com' ? 'Outlook' : 'Gmail'}
+              </button>
+            ))}
+            {connections.filter((c) => c.needsReconnect && c.connectorId === 'gcal').map((c) => (
+              <button key={c.id} className="btn" onClick={() => { window.location.href = '/auth/google/calendar/start'; }}>
+                Reconnecter Google Agenda
+              </button>
+            ))}
+            {connections.some((c) => c.needsReconnect && !['imap', 'gcal'].includes(c.connectorId)) && (
+              <span className="hint">Pour les autres apps, vérifie le jeton dans l'application concernée.</span>
+            )}
+          </div>
+        </div>
+      )}
+
       {connections.length === 0 ? (
         <p className="hint">Aucune application connectée pour l'instant.</p>
       ) : (
@@ -593,6 +627,7 @@ export function Connections({ user, initialConnector }: { user?: User; initialCo
                     <span className="error small"> — échec : {c.lastRun.error}</span>
                   )}
                 </span>
+                {c.needsReconnect && <span className="error small">reconnexion requise</span>}
                 {connTestResults[c.id] && (
                   <span className={connTestResults[c.id].startsWith('OK') ? 'success small' : 'error small'}>
                     {connTestResults[c.id]}

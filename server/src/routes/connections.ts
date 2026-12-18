@@ -110,6 +110,9 @@ connectionsRouter.get('/connector-connections', isProd ? requireAuth : attachUse
       updatedAt: c.updated_at,
       lastPolledAt: sync?.last_polled_at ?? null,
       lastRun: run ? { status: run.status, at: run.finished_at ?? run.started_at, error: run.error } : null,
+      // Vrai si la dernière synchro a échoué pour un problème d'authentification
+      // (jeton expiré/révoqué) : l'UI propose alors de reconnecter le compte.
+      needsReconnect: !!run && run.status === 'error' && /jeton|token|oauth|expir|révoqu|revoked|invalid_grant|unauthorized|401|authentif/i.test(run.error ?? ''),
     };
   }));
 });
