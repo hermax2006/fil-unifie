@@ -26,3 +26,8 @@ export function findUserByEmail(email: string): UserRow | undefined {
 export function findUserById(id: string): UserRow | undefined {
   return db.prepare('SELECT * FROM users WHERE id = ?').get(id) as UserRow | undefined;
 }
+
+export function updateUserPassword(userId: string, passwordHash: string): boolean {
+  const info = db.prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?").run(passwordHash, new Date().toISOString(), userId);
+  return info.changes > 0;
+}

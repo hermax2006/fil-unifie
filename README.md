@@ -86,6 +86,17 @@ Endpoints : `GET /api/ai/available`, `POST /api/ai/summary`, `POST /api/ai/draft
 - Fil temps réel (SSE), catalogue d'apps, réponses depuis le fil, pièces jointes, comptes multi-utilisateurs.
 - Vérification de signature sur tous les webhooks ; en production, les secrets sont obligatoires (voir `.env.example`).
 
+## Sécurité & sauvegardes (prod)
+
+- **Mot de passe oublié** : `POST /auth/forgot-password` (réponse générique, jeton hashé 1 h, usage unique) et
+  `POST /auth/reset-password` (révoque toutes les sessions). Configure `SMTP_HOST/PORT/USER/PASS/MAIL_FROM`.
+  En dev sans SMTP, la réponse contient `devResetUrl` et l'UI affiche le lien.
+- **Audit** : table `audit_log` (connexions réussies/échouées, inscriptions, reset, rotations de secrets,
+  mises à jour de jetons, suppression de connexion).
+- **Sauvegarde SQLite** : `npm run backup -w server` (copie cohérente + `integrity_check` + rétention
+  `BACKUP_KEEP_DAYS`, défaut 14 j). Cron quotidien exemple :
+  `15 3 * * * cd /srv/fil-unifie && BACKUP_DIR=/var/backups/fil npm run backup -w server >> /var/log/fil-backup.log 2>&1`
+
 ## À ajouter progressivement
 
 PostgreSQL · hébergement HTTPS · monitoring · WhatsApp Business · transcription vocale · PWA · Capacitor · Tauri.

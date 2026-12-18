@@ -41,6 +41,13 @@ export const config = {
   aiModel: process.env.AI_MODEL ?? 'gpt-4o-mini',
   /** Rate limiting HTTP (désactivable via RATE_LIMIT_DISABLED=true). */
   rateLimitEnabled: process.env.RATE_LIMIT_DISABLED !== 'true',
+  /** Envoi d'emails transactionnels (réinitialisation de mot de passe). */
+  smtpHost: process.env.SMTP_HOST,
+  smtpPort: Number(process.env.SMTP_PORT ?? 587),
+  smtpSecure: process.env.SMTP_SECURE === 'true',
+  smtpUser: process.env.SMTP_USER,
+  smtpPass: process.env.SMTP_PASS,
+  mailFrom: process.env.MAIL_FROM ?? 'Fil unifié <no-reply@localhost>',
 };
 
 /**

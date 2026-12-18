@@ -206,6 +206,34 @@ export function migrate() {
     setVersion(9);
   }
 
+  // v10: journal d'audit + jetons de réinitialisation de mot de passe.
+  if (current < 10) {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS audit_log (
+        id TEXT PRIMARY KEY,
+        user_id TEXT,
+        account_id TEXT,
+        action TEXT NOT NULL,
+        ip TEXT,
+        meta_json TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_audit_log_created ON audit_log(created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_audit_log_user ON audit_log(user_id);
+
+      CREATE TABLE IF NOT EXISTS password_reset_tokens (
+        token_hash TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        used_at TEXT,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_password_reset_user ON password_reset_tokens(user_id);
+    `);
+    setVersion(10);
+  }
+
   // Colonnes optionnelles : ajout idempotent à chaque démarrage, pour couvrir
   // les bases dont schema_version a dépassé 8 avant l'ajout de meta_json.
   ensureColumns();

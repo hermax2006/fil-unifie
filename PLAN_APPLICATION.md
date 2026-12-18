@@ -89,7 +89,7 @@ Objectif : que l'application ressemble à un **produit**, pas à un prototype d'
 
 ## Phase 4 — Production
 
-> **Statut : 4.2 terminée (Docker validé de bout en bout).** `server/Dockerfile` (Node 22, build TS,
+> **Statut : 4.2 terminée (Docker validé de bout en bout) ; 4.4 partiellement terminée** (reset password SMTP, audit_log, révocation des sessions, script de sauvegarde `npm run backup` avec rétention ; reste : Postgres 4.1, hébergement 4.3, monitoring 4.5). `server/Dockerfile` (Node 22, build TS,
 > `schema.sql` copié dans dist), `client/Dockerfile` (Vite → nginx statique), `client/nginx.conf`
 > (SPA + proxy `/api`/`/auth`/`/webhooks` vers le serveur, `proxy_buffering off` pour le SSE,
 > une seule origine → plus de CORS), `docker-compose.yml` (server + redis BullMQ + web),

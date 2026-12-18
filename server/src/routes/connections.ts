@@ -13,6 +13,7 @@ import { getSyncState, getLatestSyncRun } from '../db/repos/sync.repo.js';
 import { listDeliveriesForEndpoint } from '../db/repos/webhook-deliveries.repo.js';
 import { encryptToken } from '../crypto/tokens.js';
 import { freshConnectionTokens } from '../oauth/tokens.js';
+import { logAudit } from '../db/repos/audit.repo.js';
 
 export const connectionsRouter = Router();
 
@@ -91,6 +92,7 @@ connectionsRouter.post('/webhook/endpoints/:id/rotate-secret', isProd ? requireA
   const encrypted = encryptWebhookSecret(secret);
   const ok = rotateEndpointSecret(id, accountId, encrypted);
   if (!ok) return res.status(404).json({ error: 'endpoint introuvable ou inactif' });
+  logAudit({ userId: req.userId, accountId, action: 'webhook_secret_rotated', ip: req.ip, meta: { endpointId: id } });
   return res.json({ ok: true, secret, warning: 'Nouveau secret généré. Il ne sera plus affiché.' });
 });
 
@@ -147,6 +149,7 @@ connectionsRouter.delete('/connector-connections/:id', isProd ? requireAuth : at
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const ok = deleteConnection(id, accountId);
   if (!ok) return res.status(404).json({ error: 'connexion introuvable' });
+  logAudit({ userId: req.userId, accountId, action: 'connection_deleted', ip: req.ip, meta: { connectionId: id } });
   return res.json({ ok: true });
 });
 
@@ -187,6 +190,7 @@ connectionsRouter.put('/connector-connections/:id/tokens', isProd ? requireAuth 
   }
   const encrypted = encryptToken(JSON.stringify(tokens));
   setConnectionTokens(id, accountId, encrypted);
+  logAudit({ userId: req.userId, accountId, action: 'connection_tokens_updated', ip: req.ip, meta: { connectionId: id } });
   return res.json({ ok: true });
 });
 
@@ -205,6 +209,7 @@ connectionsRouter.post('/webhook/endpoints/:id/rotate', isProd ? requireAuth : a
   const secret = generateWebhookSecret();
   rotateEndpointSecret(id, accountId, encryptWebhookSecret(secret));
 
+  logAudit({ userId: req.userId, accountId, action: 'webhook_endpoint_rotated', ip: req.ip, meta: { endpointId: id } });
   const url = `${req.protocol}://${req.get('host')}/webhooks/w/${rawToken}`;
   return res.json({
     ok: true,

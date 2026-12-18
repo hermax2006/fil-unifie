@@ -1228,3 +1228,6 @@ code, kbd { font-family: 'JetBrains Mono', ui-monospace, monospace; }
     animation: ai-summary-in 0.3s ease both;
   }
 }
+
+.auth-panel .link-btn { background: none; border: none; padding: 0; color: var(--accent-strong); font-size: 0.78rem; cursor: pointer; text-decoration: underline; text-align: left; }
+.auth-title { font-size: 0.8rem; font-weight: 600; width: 100%; }

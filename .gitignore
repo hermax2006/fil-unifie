@@ -42,3 +42,5 @@ tmp
 # SQLite (données locales/volume Docker)
 server/data/
 *.sqlite-*
+
+server/backups/
