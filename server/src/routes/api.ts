@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { registry } from '../connectors/registry.js';
+import { db } from '../db/client.js';
+import { config } from '../config/index.js';
+import { isBullReady } from '../queues/index.js';
 import { listEvents, markEventRead, countUnread, countUnreadByConnector, countEvents, markAllRead, getEventForReply } from '../db/events.store.js';
 import { sseHandler } from '../sse/index.js';
 import { requireAuth, attachUser, type AuthRequest } from '../auth/middleware.js';
@@ -14,7 +17,24 @@ import { replySubject } from '../connectors/imap.connector.js';
 export const apiRouter = Router();
 const isProd = process.env.NODE_ENV === 'production';
 
-apiRouter.get('/health', (_req, res) => void res.json({ ok: true }));
+apiRouter.get('/health', (_req, res) => {
+  let dbOk = true;
+  try {
+    db.prepare('SELECT 1').get();
+  } catch {
+    dbOk = false;
+  }
+  const payload = {
+    ok: dbOk,
+    db: dbOk ? 'ok' : 'error',
+    queue: { driver: config.queueDriver, ready: config.queueDriver === 'bullmq' ? isBullReady() : true },
+    uptime: Math.round(process.uptime()),
+    version: process.env.APP_VERSION ?? '0.1.0',
+    timestamp: new Date().toISOString(),
+  };
+  if (!dbOk) return res.status(503).json(payload);
+  return res.json(payload);
+});
 apiRouter.get('/connectors', (_req, res) => void res.json(registry.catalog()));
 
 const eventsQuery = z.object({

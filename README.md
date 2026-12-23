@@ -97,6 +97,17 @@ Endpoints : `GET /api/ai/available`, `POST /api/ai/summary`, `POST /api/ai/draft
   `BACKUP_KEEP_DAYS`, défaut 14 j). Cron quotidien exemple :
   `15 3 * * * cd /srv/fil-unifie && BACKUP_DIR=/var/backups/fil npm run backup -w server >> /var/log/fil-backup.log 2>&1`
 
+### Monitoring & déploiement HTTPS
+
+- **Santé** : `GET /api/health` renvoie `{ ok, db, queue: { driver, ready }, uptime, version, timestamp }`
+  (HTTP 503 si la base est injoignable). À brancher sur un uptime monitor (UptimeRobot, Better Stack…).
+  Docker Compose utilise déjà ce endpoint en `healthcheck` (le service `web` démarre après `server`).
+- **Logs** : requêtes HTTP lentes (> 3 s) ou en erreur (5xx) journalisées dans les logs du conteneur.
+  Les échecs de polling/OAuth/outbound sont déjà loggés par le serveur.
+- **Reverse proxy TLS** : Caddy en 2 lignes devant le port `WEB_PORT` (8080) :
+  `ton-domaine.tld { reverse_proxy 127.0.0.1:8080 }` (HTTPS automatique via Let's Encrypt).
+- **Sauvegardes** : voir « Sécurité & sauvegardes » plus haut (cron quotidien + rétention).
+
 ## À ajouter progressivement
 
 PostgreSQL · hébergement HTTPS · monitoring · WhatsApp Business · transcription vocale · PWA · Capacitor · Tauri.

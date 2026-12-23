@@ -38,6 +38,18 @@ app.use(express.json({
 }));
 app.use(cookieParser());
 
+// Journal léger : requêtes lentes ou en erreur (sans bruit sur chaque hit).
+app.use((req, res, next) => {
+  const started = Date.now();
+  res.on('finish', () => {
+    const ms = Date.now() - started;
+    if (res.statusCode >= 500 || ms > 3000) {
+      console.warn(`[http] ${req.method} ${req.originalUrl} -> ${res.statusCode} (${ms} ms)`);
+    }
+  });
+  next();
+});
+
 app.use('/auth', oauthRouter);
 app.use('/auth', authRouter);
 app.use('/api/connections', apiLimiter, connectionsRouter);
