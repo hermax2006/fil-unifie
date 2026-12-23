@@ -101,7 +101,7 @@ PostgreSQL (4.1) : driver `pg` async (SQLite par défaut, `DB_DRIVER=postgres` +
 |---|---|
 | **4.1 PostgreSQL** | ✅ Terminé. `pg` async (`all/get/run/exec/transaction`), SQLite conservé par défaut, `DB_DRIVER=postgres` + `DATABASE_URL`, `schema-pg.sql` (verrou advisory), compose `postgres` + healthcheck, backup `pg_dump`, tests validés sur les deux moteurs. |
 | **4.2 Docker** | ✅ Terminé. Dockerfiles server (Node 22) + client (Vite → nginx, proxy API/SSE), compose server+postgres+redis+web, volumes Postgres/SQLite, `.env.production.example`. |
-| **4.3 Hébergement** | VPS + HTTPS (Caddy ou nginx + certbot), domaine, systemd ou compose en `restart: always`. |
+| **4.3 Hébergement** | Prêt à déployer : guide VPS/HTTPS dans README, `deploy/Caddyfile.example`, compose prod Postgres+Redis+web validé de bout en bout (health, register, nginx/CSP, admin queues). En attente d’un VPS + domaine. |
 | **4.4 Sécurité prod** | ✅ Terminé. Reset password (email), `audit_log`, rotation sessions, sauvegardes DB (`npm run backup` SQLite/`pg_dump` + rétention) et restauration documentée, fail-fast config prod (`TOKEN_ENC_KEY` hex/base64, rate limit, admin queues), en-têtes sécurité/CSP, migration SQLite→PostgreSQL. |
 | **4.5 Monitoring** | ✅ Base terminée (`/api/health`, healthchecks Docker, logs lents/5xx, doc uptime/Caddy). Sentry optionnel. |
 
