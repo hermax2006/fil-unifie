@@ -1,4 +1,5 @@
-# Fil Unifié — production (SQLite + Redis).
+# Fil Unifié — production (PostgreSQL + Redis).
+# Tu peux revenir à SQLite avec DB_DRIVER=sqlite (volume server-data conservé).
 # Usage :
 #   cp .env.production.example .env.production   puis remplir les secrets
 #   docker compose --env-file .env.production up -d --build
@@ -15,6 +16,10 @@ services:
       PORT: 4000
       # Clé de chiffrement des tokens (32+ caractères aléatoires). OBLIGATOIRE.
       TOKEN_ENC_KEY: ${TOKEN_ENC_KEY}
+      # Base de données : PostgreSQL par défaut (DB_DRIVER=sqlite pour l'ancien mode).
+      DB_DRIVER: ${DB_DRIVER:-postgres}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://fil:${POSTGRES_PASSWORD:-fil}@postgres:5432/fil_unifie}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
       # File d'événements : BullMQ sur Redis.
       QUEUE_DRIVER: bullmq
       REDIS_URL: redis://redis:6379
@@ -47,7 +52,10 @@ services:
     volumes:
       - server-data:/app/data
     depends_on:
-      - redis
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
     # Pas de port exposé : seul nginx (web) parle au serveur.
     expose:
       - "4000"
@@ -58,12 +66,32 @@ services:
       retries: 3
       start_period: 20s
 
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: fil
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fil}
+      POSTGRES_DB: fil_unifie
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fil -d fil_unifie"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   redis:
     image: redis:7-alpine
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
       - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   web:
     build: { context: ., dockerfile: client/Dockerfile }
@@ -81,4 +109,5 @@ services:
 
 volumes:
   server-data:
+  postgres-data:
   redis-data:

@@ -85,12 +85,12 @@ function takeState(req: AuthRequest, res: Response, provider: string, state?: st
 }
 
 /** Connexion réutilisée si elle appartient déjà à ce compte/compte distant. */
-function findConnection(
+async function findConnection(
   accountId: string,
   connectorId: string,
   match: (cfg: Record<string, unknown>) => boolean,
-): ConnectorConnectionRow | undefined {
-  return listConnections(accountId).find((c) => {
+): Promise<ConnectorConnectionRow | undefined> {
+  return (await listConnections(accountId)).find((c) => {
     if (c.connector_id !== connectorId || !c.config_json) return false;
     try {
       return match(JSON.parse(c.config_json) as Record<string, unknown>);
@@ -100,21 +100,21 @@ function findConnection(
   });
 }
 
-function saveTokens(connectionId: string, accountId: string, tokens: Record<string, unknown>) {
-  setConnectionTokens(connectionId, accountId, encryptToken(JSON.stringify(tokens)));
+async function saveTokens(connectionId: string, accountId: string, tokens: Record<string, unknown>) {
+  await setConnectionTokens(connectionId, accountId, encryptToken(JSON.stringify(tokens)));
 }
 
-function storeOAuthConnection(
+async function storeOAuthConnection(
   accountId: string,
   connectorId: string,
   cfg: Record<string, unknown>,
   match: (cfg: Record<string, unknown>) => boolean,
   tokens: Record<string, unknown>,
-): string {
-  const existing = findConnection(accountId, connectorId, match);
-  const id = existing ? existing.id : createConnection(accountId, connectorId, cfg);
-  if (existing) updateConnection(id, accountId, { active: true, config: cfg });
-  saveTokens(id, accountId, tokens);
+): Promise<string> {
+  const existing = await findConnection(accountId, connectorId, match);
+  const id = existing ? existing.id : await createConnection(accountId, connectorId, cfg);
+  if (existing) await updateConnection(id, accountId, { active: true, config: cfg });
+  await saveTokens(id, accountId, tokens);
   return id;
 }
 
@@ -155,7 +155,7 @@ oauthRouter.get('/google/callback', attachUser, async (req: AuthRequest, res) =>
     // https://mail.google.com/, IMAP/SMTP en XOAUTH2 échouent (invalid credentials).
     if (!hasMailScope(tokens.scope)) return fail('scope_mail_absent');
 
-    const account = findOrCreateAccountForUser(req.userId!);
+    const account = await findOrCreateAccountForUser(req.userId!);
     const cfg = {
       host: 'imap.gmail.com',
       port: 993,
@@ -166,7 +166,7 @@ oauthRouter.get('/google/callback', attachUser, async (req: AuthRequest, res) =>
       smtpPort: 465,
       smtpSecure: true,
     };
-    storeOAuthConnection(
+    await storeOAuthConnection(
       account.id,
       'imap',
       cfg,
@@ -209,8 +209,8 @@ oauthRouter.get('/google/calendar/callback', attachUser, async (req: AuthRequest
     if (!tokens.refresh_token) return fail('refresh_token_absent');
     if (!hasCalendarScope(tokens.scope)) return fail('scope_calendar_absent');
 
-    const account = findOrCreateAccountForUser(req.userId!);
-    storeOAuthConnection(
+    const account = await findOrCreateAccountForUser(req.userId!);
+    await storeOAuthConnection(
       account.id,
       'gcal',
       { calendarId: 'primary', user: email },
@@ -253,7 +253,7 @@ oauthRouter.get('/microsoft/callback', attachUser, async (req: AuthRequest, res)
     const granted = String(tokens.scope ?? '').toLowerCase();
     if (!granted.includes('imap.accessasuser.all')) return fail('scope_mail_absent');
 
-    const account = findOrCreateAccountForUser(req.userId!);
+    const account = await findOrCreateAccountForUser(req.userId!);
     const cfg = {
       host: 'outlook.office365.com',
       port: 993,
@@ -264,7 +264,7 @@ oauthRouter.get('/microsoft/callback', attachUser, async (req: AuthRequest, res)
       smtpPort: 587,
       smtpSecure: false,
     };
-    storeOAuthConnection(
+    await storeOAuthConnection(
       account.id,
       'imap',
       cfg,
@@ -302,8 +302,8 @@ oauthRouter.get('/slack/callback', attachUser, async (req: AuthRequest, res) => 
   try {
     const result = await exchangeSlackCode(code);
     const teamId = result.team?.id ?? 'unknown';
-    const account = findOrCreateAccountForUser(req.userId!);
-    storeOAuthConnection(
+    const account = await findOrCreateAccountForUser(req.userId!);
+    await storeOAuthConnection(
       account.id,
       'slack',
       { teamId, teamName: result.team?.name ?? teamId },

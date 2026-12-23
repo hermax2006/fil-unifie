@@ -1,4 +1,4 @@
-import { db } from '../client.js';
+import { all, run } from '../client.js';
 import { randomBytes } from 'node:crypto';
 
 export interface AuditEntry {
@@ -10,12 +10,12 @@ export interface AuditEntry {
 }
 
 /** Journalise une action sensible sans jamais faire échouer la requête appelante. */
-export function logAudit(entry: AuditEntry): void {
+export async function logAudit(entry: AuditEntry): Promise<void> {
   try {
-    db.prepare(`
+    await run(`
       INSERT INTO audit_log (id, user_id, account_id, action, ip, meta_json, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(
+    `, [
       randomBytes(12).toString('hex'),
       entry.userId ?? null,
       entry.accountId ?? null,
@@ -23,7 +23,7 @@ export function logAudit(entry: AuditEntry): void {
       entry.ip ?? null,
       entry.meta ? JSON.stringify(entry.meta) : null,
       new Date().toISOString(),
-    );
+    ]);
   } catch (err) {
     console.error('Audit log: écriture impossible', err);
   }
@@ -39,12 +39,13 @@ export interface AuditRow {
   created_at: string;
 }
 
-export function listRecentAudit(limit = 100): AuditRow[] {
+export async function listRecentAudit(limit = 100): Promise<AuditRow[]> {
   const safe = Math.min(Math.max(1, Math.floor(limit)), 500);
-  return db.prepare('SELECT * FROM audit_log ORDER BY created_at DESC LIMIT ?').all(safe) as AuditRow[];
+  return all<AuditRow>('SELECT * FROM audit_log ORDER BY created_at DESC LIMIT ?', [safe]);
 }
 
-export function purgeAudit(olderThanDays = 180): number {
-  const info = db.prepare("DELETE FROM audit_log WHERE created_at < datetime('now', ?)").run(`-${Math.max(1, olderThanDays)} days`);
+export async function purgeAudit(olderThanDays = 180): Promise<number> {
+  const cutoff = new Date(Date.now() - Math.max(1, olderThanDays) * 24 * 60 * 60 * 1000).toISOString();
+  const info = await run('DELETE FROM audit_log WHERE created_at < ?', [cutoff]);
   return info.changes;
 }

@@ -11,7 +11,7 @@ fil-unifie/
 └── server/src/
     ├── config/       Variables d'env et config
     ├── crypto/       Chiffrement AES-256-GCM des tokens
-    ├── db/           SQLite (WAL) + migrations + repositories
+    ├── db/           SQLite (WAL) ou PostgreSQL + migrations + repositories
     ├── connectors/   Un module par app + base.connector + registry
     ├── webhooks/     Réception, vérification de signature, mise en file
     ├── sse/          Flux temps réel
@@ -29,6 +29,19 @@ npm install
 npm run dev:server     # http://localhost:4000
 npm run dev:client     # http://localhost:5173 (dans un autre terminal)
 ```
+
+## Base de données (SQLite ou PostgreSQL)
+
+Par défaut, l'app utilise SQLite (`server/data/fil-unifie.sqlite`). Pour passer sur PostgreSQL
+(recommandé en production), crée une base puis :
+
+```bash
+DB_DRIVER=postgres DATABASE_URL=postgresql://user:password@localhost:5432/fil_unifie npm run dev:server
+```
+
+Le schéma PostgreSQL est créé automatiquement au démarrage (`db/schema-pg.sql`, verrou advisory
+pour supporter plusieurs instances). Les tests tournent sur SQLite temporaire par défaut ; pour
+les valider contre PostgreSQL : `TEST_DB_DRIVER=postgres DATABASE_URL=postgresql://… npm test -w server`.
 
 ## Tester sans aucune app connectée
 
@@ -93,9 +106,12 @@ Endpoints : `GET /api/ai/available`, `POST /api/ai/summary`, `POST /api/ai/draft
   En dev sans SMTP, la réponse contient `devResetUrl` et l'UI affiche le lien.
 - **Audit** : table `audit_log` (connexions réussies/échouées, inscriptions, reset, rotations de secrets,
   mises à jour de jetons, suppression de connexion).
-- **Sauvegarde SQLite** : `npm run backup -w server` (copie cohérente + `integrity_check` + rétention
-  `BACKUP_KEEP_DAYS`, défaut 14 j). Cron quotidien exemple :
-  `15 3 * * * cd /srv/fil-unifie && BACKUP_DIR=/var/backups/fil npm run backup -w server >> /var/log/fil-backup.log 2>&1`
+- **Sauvegardes** : `npm run backup -w server` (rétention `BACKUP_KEEP_DAYS`, défaut 14 j).
+  - SQLite : copie cohérente à chaud + `integrity_check`.
+  - PostgreSQL (`DB_DRIVER=postgres` + `DATABASE_URL`) : `pg_dump --format=plain` (binaire `pg_dump`
+    requis dans le PATH, ou `docker compose exec -T postgres pg_dump -U fil -d fil_unifie > backup.sql`).
+  - Cron quotidien exemple :
+    `15 3 * * * cd /srv/fil-unifie && BACKUP_DIR=/var/backups/fil npm run backup -w server >> /var/log/fil-backup.log 2>&1`
 
 ### Monitoring & déploiement HTTPS
 

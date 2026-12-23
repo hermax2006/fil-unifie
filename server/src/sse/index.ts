@@ -36,11 +36,11 @@ export function sseHandler(req: AuthRequest, res: Response): void {
   });
 }
 
-export function broadcast(e: UnifiedEvent): void {
+export async function broadcast(e: UnifiedEvent): Promise<void> {
   const data = `data: ${JSON.stringify(e)}\n\n`;
   let ownerUserId: string | undefined;
   if (e.accountId) {
-    const acc = findAccountById(e.accountId);
+    const acc = await findAccountById(e.accountId);
     ownerUserId = acc?.user_id;
   }
   for (const c of clients) {

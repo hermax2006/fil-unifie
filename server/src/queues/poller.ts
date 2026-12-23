@@ -49,11 +49,11 @@ export async function pollConnection(row: PollingConnectionRow): Promise<number>
   }
 
   const startedAt = new Date().toISOString();
-  const sync = getSyncState(row.id);
+  const sync = await getSyncState(row.id);
 
   // Curseurs par ressource (ex. dossiers IMAP) : on donne tout ce qu'on connaît.
   const resources: Record<string, string | undefined> = {};
-  for (const st of listSyncStates(row.id)) {
+  for (const st of await listSyncStates(row.id)) {
     resources[st.resource] = st.cursor ?? undefined;
   }
 
@@ -75,23 +75,23 @@ export async function pollConnection(row: PollingConnectionRow): Promise<number>
     if (result.resourceCursors?.length) {
       // Un état par ressource + l'état global (date) pour l'affichage « dernière sync ».
       for (const rc of result.resourceCursors) {
-        saveSyncState(row.id, rc.cursor, finishedAt, rc.resource);
+        await saveSyncState(row.id, rc.cursor, finishedAt, rc.resource);
       }
-      saveSyncState(row.id, null, finishedAt);
+      await saveSyncState(row.id, null, finishedAt);
     } else {
-      saveSyncState(row.id, result.cursor ?? null, finishedAt);
+      await saveSyncState(row.id, result.cursor ?? null, finishedAt);
     }
 
     // On n'historise que les runs utiles (évite une ligne toutes les 60 s).
     if (result.events.length > 0) {
-      const runId = startSyncRun(row.id, startedAt);
-      finishSyncRun(runId, 'ok', result.events.length);
+      const runId = await startSyncRun(row.id, startedAt);
+      await finishSyncRun(runId, 'ok', result.events.length);
     }
 
     return result.events.length;
   } catch (err) {
-    const runId = startSyncRun(row.id, startedAt);
-    finishSyncRun(runId, 'error', 0, errorMessage(err));
+    const runId = await startSyncRun(row.id, startedAt);
+    await finishSyncRun(runId, 'error', 0, errorMessage(err));
     throw err;
   }
 }
@@ -101,7 +101,7 @@ export async function pollAllConnections(): Promise<void> {
   if (running) return;
   running = true;
   try {
-    for (const row of listActiveConnectionsForPolling()) {
+    for (const row of await listActiveConnectionsForPolling()) {
       let state = backoff.get(row.id);
       // Le compte vient d'être reconnecté (jeton/config mis à jour après le dernier
       // échec) : on repart immédiatement, sans attendre la fin du backoff.
@@ -137,7 +137,7 @@ export async function pollAllConnections(): Promise<void> {
 /** Démarre la boucle en mémoire (remplaçable par BullMQ/Redis plus tard). */
 export function startPoller(): void {
   if (timer || !config.pollingEnabled) return;
-  purgeSyncRuns(30);
+  void purgeSyncRuns(30).catch((err) => console.error('Purge sync_runs', err));
   void pollAllConnections();
   timer = setInterval(() => void pollAllConnections(), config.pollIntervalMs);
   timer.unref?.();

@@ -4,7 +4,7 @@ import { retryPendingOutbound } from '../outbound/retry.js';
 import { findOrCreateAccountForUser } from '../db/repos/accounts.repo.js';
 import { createUser } from '../db/repos/users.repo.js';
 import { addEventRow } from '../db/repos/events.repo.js';
-import { db } from '../db/client.js';
+import { all, get, run } from '../db/client.js';
 import { randomUUID } from 'node:crypto';
 
 /**
@@ -18,32 +18,29 @@ describe('Retry des réponses sortantes', () => {
   let userId: string;
   const ids: string[] = [];
 
-  function aged(id: string, minutesAgo: number) {
-    db.prepare('UPDATE outbound_messages SET created_at = ? WHERE id = ?')
-      .run(new Date(Date.now() - minutesAgo * 60 * 1000).toISOString(), id);
+  async function aged(id: string, minutesAgo: number) {
+    await run('UPDATE outbound_messages SET created_at = ? WHERE id = ?', [new Date(Date.now() - minutesAgo * 60 * 1000).toISOString(), id]);
   }
 
-  beforeAll(() => {
+  beforeAll(async () => {
     // Nettoyage des reliquats d'anciens runs de CE test uniquement :
     //  - comptes de test retry-*/repro-manual-*  -> leurs réponses sortantes
     //  - événements de test (external_id retry-test-*) -> avec user_id NULL ils
     //    pollueraient countUnread de tous les autres tests.
-    db.prepare(`
-      DELETE FROM outbound_messages WHERE account_id IN (
+    await run(`DELETE FROM outbound_messages WHERE account_id IN (
         SELECT a.id FROM accounts a JOIN users u ON u.id = a.user_id
         WHERE u.email LIKE 'retry-%@test.local' OR u.email LIKE 'repro-manual-%'
-      )
-    `).run();
-    db.prepare(`DELETE FROM event_attachments WHERE event_id IN (
+      )`);
+    await run(`DELETE FROM event_attachments WHERE event_id IN (
       SELECT id FROM events WHERE external_id LIKE 'retry-test-%' OR external_id LIKE 'repro-%@x'
-    )`).run();
-    db.prepare(`DELETE FROM events WHERE external_id LIKE 'retry-test-%' OR external_id LIKE 'repro-%@x'`).run();
+    )`);
+    await run(`DELETE FROM events WHERE external_id LIKE 'retry-test-%' OR external_id LIKE 'repro-%@x'`);
     const suffix = Date.now();
-    const user = createUser(`retry-${suffix}@test.local`, 'hash');
+    const user = await createUser(`retry-${suffix}@test.local`, 'hash');
     userId = user.id;
-    accountId = findOrCreateAccountForUser(user.id).id;
+    accountId = (await findOrCreateAccountForUser(user.id)).id;
     eventId = randomUUID();
-    addEventRow({
+    await addEventRow({
       id: eventId,
       connector: 'imap',
       accountId,
@@ -58,41 +55,41 @@ describe('Retry des réponses sortantes', () => {
     });
   });
 
-  afterAll(() => {
+  afterAll(async () => {
     // Nettoyage : on ne laisse rien de retentable derrière nous.
-    db.prepare(`DELETE FROM outbound_messages WHERE id IN (${ids.map(() => '?').join(',')})`).run(...ids);
-    db.prepare('DELETE FROM events WHERE id = ?').run(eventId);
-    db.prepare('DELETE FROM accounts WHERE user_id = ?').run(userId);
-    db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+    if (ids.length) await run(`DELETE FROM outbound_messages WHERE id IN (${ids.map(() => '?').join(',')})`, ids);
+    await run('DELETE FROM events WHERE id = ?', [eventId]);
+    await run('DELETE FROM accounts WHERE user_id = ?', [userId]);
+    await run('DELETE FROM users WHERE id = ?', [userId]);
   });
 
-  it('les réponses récentes (< 2 min) ne sont pas reprises tout de suite', () => {
-    const id = createOutbound({ eventId, connectionId: 'conn-x', accountId, to: ['a@b.c'], subject: 'Re: x', body: 'yo' });
+  it('les réponses récentes (< 2 min) ne sont pas reprises tout de suite', async () => {
+    const id = await createOutbound({ eventId, connectionId: 'conn-x', accountId, to: ['a@b.c'], subject: 'Re: x', body: 'yo' });
     ids.push(id);
-    expect(listRetryableOutbound().find((r) => r.id === id)).toBeUndefined();
+    expect((await listRetryableOutbound()).find((r) => r.id === id)).toBeUndefined();
   });
 
   it('une réponse échouée de plus de 2 min devient retentable, jusqu’à 3 essais', async () => {
-    const id = createOutbound({ eventId, connectionId: 'conn-x', accountId, to: ['a@b.c'], subject: 'Re: x', body: 'yo' });
+    const id = await createOutbound({ eventId, connectionId: 'conn-x', accountId, to: ['a@b.c'], subject: 'Re: x', body: 'yo' });
     ids.push(id);
-    markOutboundFailed(id, 'SMTP indisponible');
-    aged(id, 10);
+    await markOutboundFailed(id, 'SMTP indisponible');
+    await aged(id, 10);
 
-    expect(listRetryableOutbound().find((r) => r.id === id)).toBeDefined();
+    expect((await listRetryableOutbound()).find((r) => r.id === id)).toBeDefined();
 
     // Connexion 'conn-x' inexistante : échec définitif, essais épuisés d'office.
     await retryPendingOutbound();
-    const row = db.prepare('SELECT attempts, status FROM outbound_messages WHERE id = ?').get(id) as any;
+    const row = await get<any>('SELECT attempts, status FROM outbound_messages WHERE id = ?', [id]);
     expect(row.status).toBe('failed');
     expect(row.attempts).toBe(3);
-    expect(listRetryableOutbound().find((r) => r.id === id)).toBeUndefined();
+    expect((await listRetryableOutbound()).find((r) => r.id === id)).toBeUndefined();
   });
 
-  it('les envois réussis ne sont jamais retentés', () => {
-    const id = createOutbound({ eventId, connectionId: 'conn-x', accountId, to: ['a@b.c'], subject: 'Re: x', body: 'yo' });
+  it('les envois réussis ne sont jamais retentés', async () => {
+    const id = await createOutbound({ eventId, connectionId: 'conn-x', accountId, to: ['a@b.c'], subject: 'Re: x', body: 'yo' });
     ids.push(id);
-    markOutboundSent(id, 'msg-1');
-    aged(id, 30);
-    expect(listRetryableOutbound().find((r) => r.id === id)).toBeUndefined();
+    await markOutboundSent(id, 'msg-1');
+    await aged(id, 30);
+    expect((await listRetryableOutbound()).find((r) => r.id === id)).toBeUndefined();
   });
 });

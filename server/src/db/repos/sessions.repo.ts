@@ -1,4 +1,4 @@
-import { db } from '../client.js';
+import { get, run } from '../client.js';
 import { randomBytes } from 'node:crypto';
 
 export interface SessionRow {
@@ -7,27 +7,27 @@ export interface SessionRow {
   expires_at: string;
 }
 
-export function createSession(userId: string, ttlDays = 7): SessionRow {
+export async function createSession(userId: string, ttlDays = 7): Promise<SessionRow> {
   const id = randomBytes(32).toString('hex');
   const expiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000).toISOString();
-  db.prepare('INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)').run(id, userId, expiresAt);
+  await run('INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)', [id, userId, expiresAt]);
   return { id, user_id: userId, expires_at: expiresAt };
 }
 
-export function getSession(sessionId: string): SessionRow | undefined {
-  const row = db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId) as SessionRow | undefined;
+export async function getSession(sessionId: string): Promise<SessionRow | undefined> {
+  const row = await get<SessionRow>('SELECT * FROM sessions WHERE id = ?', [sessionId]);
   if (!row) return undefined;
   if (new Date(row.expires_at) < new Date()) {
-    db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId);
+    await run('DELETE FROM sessions WHERE id = ?', [sessionId]);
     return undefined;
   }
   return row;
 }
 
-export function deleteSession(sessionId: string): void {
-  db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId);
+export async function deleteSession(sessionId: string): Promise<void> {
+  await run('DELETE FROM sessions WHERE id = ?', [sessionId]);
 }
 
-export function deleteSessionsForUser(userId: string): void {
-  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+export async function deleteSessionsForUser(userId: string): Promise<void> {
+  await run('DELETE FROM sessions WHERE user_id = ?', [userId]);
 }

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { registry } from '../connectors/registry.js';
-import { db } from '../db/client.js';
+import { get } from '../db/client.js';
 import { config } from '../config/index.js';
 import { isBullReady } from '../queues/index.js';
 import { listEvents, markEventRead, countUnread, countUnreadByConnector, countEvents, markAllRead, getEventForReply } from '../db/events.store.js';
@@ -17,10 +17,10 @@ import { replySubject } from '../connectors/imap.connector.js';
 export const apiRouter = Router();
 const isProd = process.env.NODE_ENV === 'production';
 
-apiRouter.get('/health', (_req, res) => {
+apiRouter.get('/health', async (_req, res) => {
   let dbOk = true;
   try {
-    db.prepare('SELECT 1').get();
+    await get('SELECT 1');
   } catch {
     dbOk = false;
   }
@@ -47,9 +47,9 @@ const eventsQuery = z.object({
 });
 
 // En prod: auth obligatoire. En dev: on attache l'utilisateur si présent.
-apiRouter.get('/events', isProd ? requireAuth : attachUser, validateQuery(eventsQuery), (req: AuthRequest, res) => {
+apiRouter.get('/events', isProd ? requireAuth : attachUser, validateQuery(eventsQuery), async (req: AuthRequest, res) => {
   const q = (req as any).validatedQuery as z.infer<typeof eventsQuery>;
-  void res.json(listEvents(q.limit, req.userId, {
+  res.json(await listEvents(q.limit, req.userId, {
     connector: q.connector,
     kind: q.kind,
     read: q.read,
@@ -58,20 +58,18 @@ apiRouter.get('/events', isProd ? requireAuth : attachUser, validateQuery(events
   }));
 });
 
-apiRouter.get('/events/unread-count', isProd ? requireAuth : attachUser, (req: AuthRequest, res) => {
+apiRouter.get('/events/unread-count', isProd ? requireAuth : attachUser, async (req: AuthRequest, res) => {
   // group=connector : répartition par app (menu radial), sinon le total simple.
+  const [count, total] = await Promise.all([countUnread(req.userId), countEvents(req.userId)]);
   if (req.query.group === 'connector') {
-    return void res.json({
-      count: countUnread(req.userId),
-      total: countEvents(req.userId),
-      byConnector: countUnreadByConnector(req.userId),
-    });
+    const byConnector = await countUnreadByConnector(req.userId);
+    return void res.json({ count, total, byConnector });
   }
-  void res.json({ count: countUnread(req.userId), total: countEvents(req.userId) });
+  void res.json({ count, total });
 });
 
-apiRouter.post('/events/read-all', isProd ? requireAuth : attachUser, (req: AuthRequest, res) => {
-  void res.json({ ok: true, updated: markAllRead(req.userId) });
+apiRouter.post('/events/read-all', isProd ? requireAuth : attachUser, async (req: AuthRequest, res) => {
+  res.json({ ok: true, updated: await markAllRead(req.userId) });
 });
 
 const replySchema = z.object({
@@ -85,7 +83,7 @@ apiRouter.post('/events/:id/reply', isProd ? requireAuth : attachUser, validateB
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const input = (req as any).validatedBody as z.infer<typeof replySchema>;
 
-  const event = getEventForReply(id, req.userId);
+  const event = await getEventForReply(id, req.userId);
   if (!event) return void res.status(404).json({ error: 'événement introuvable' });
   const connector = registry.get(event.connector);
   if (!connector?.reply) {
@@ -93,8 +91,8 @@ apiRouter.post('/events/:id/reply', isProd ? requireAuth : attachUser, validateB
   }
 
   const connection = event.connectionId
-    ? getConnection(event.connectionId, event.accountId)
-    : findActiveConnection(event.accountId, event.connector);
+    ? await getConnection(event.connectionId, event.accountId)
+    : await findActiveConnection(event.accountId, event.connector);
   if (!connection) return void res.status(404).json({ error: `connexion ${event.connector} introuvable` });
   if (!connection.active) return void res.status(400).json({ error: `connexion ${event.connector} en pause` });
 
@@ -120,7 +118,7 @@ apiRouter.post('/events/:id/reply', isProd ? requireAuth : attachUser, validateB
   }
 
   const subject = event.connector === 'imap' ? (input.subject || replySubject(event.title)) : undefined;
-  const outboundId = createOutbound({
+  const outboundId = await createOutbound({
     eventId: event.id,
     connectionId: connection.id,
     accountId: event.accountId,
@@ -141,11 +139,11 @@ apiRouter.post('/events/:id/reply', isProd ? requireAuth : attachUser, validateB
       inReplyTo: event.externalId,
       references: event.externalId ? [event.externalId] : undefined,
     });
-    markOutboundSent(outboundId, result.messageId);
+    await markOutboundSent(outboundId, result.messageId);
     return void res.json({ ok: true, id: outboundId, messageId: result.messageId });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    markOutboundFailed(outboundId, message);
+    await markOutboundFailed(outboundId, message);
     return void res.status(502).json({ error: message });
   }
 });
@@ -155,14 +153,14 @@ apiRouter.post('/events/:id/reply', isProd ? requireAuth : attachUser, validateB
 apiRouter.get('/events/:id/attachments/:index', isProd ? requireAuth : attachUser, async (req: AuthRequest, res) => {
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const idx = Number(req.params.index);
-  const event = getEventForReply(id, req.userId);
+  const event = await getEventForReply(id, req.userId);
   if (!event) return void res.status(404).json({ error: 'événement introuvable' });
 
   const att = event.attachments?.[idx];
   if (!att) return void res.status(404).json({ error: 'pièce jointe introuvable' });
 
   if (!event.connectionId) return void res.status(400).json({ error: 'cette source ne permet pas le téléchargement' });
-  const connection = getConnection(event.connectionId, event.accountId);
+  const connection = await getConnection(event.connectionId, event.accountId);
   if (!connection) return void res.status(404).json({ error: 'connexion source supprimée' });
 
   const connector = registry.get(event.connector);
@@ -196,11 +194,11 @@ apiRouter.get('/events/:id/attachments/:index', isProd ? requireAuth : attachUse
   }
 });
 
-apiRouter.get('/events/:id/outbound', isProd ? requireAuth : attachUser, (req: AuthRequest, res) => {
+apiRouter.get('/events/:id/outbound', isProd ? requireAuth : attachUser, async (req: AuthRequest, res) => {
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-  const event = getEventForReply(id, req.userId);
+  const event = await getEventForReply(id, req.userId);
   if (!event) return void res.status(404).json({ error: 'événement introuvable' });
-  return void res.json(listOutboundForEvent(id, req.userId));
+  return void res.json(await listOutboundForEvent(id, req.userId));
 });
 
 const outboundQuery = z.object({
@@ -208,19 +206,19 @@ const outboundQuery = z.object({
   accountId: z.string().optional(),
 });
 
-apiRouter.get('/outbound', isProd ? requireAuth : attachUser, validateQuery(outboundQuery), (req: AuthRequest, res) => {
+apiRouter.get('/outbound', isProd ? requireAuth : attachUser, validateQuery(outboundQuery), async (req: AuthRequest, res) => {
   const q = (req as any).validatedQuery as z.infer<typeof outboundQuery>;
   if (req.userId) {
-    const accounts = listAccountsForUser(req.userId).map((a) => a.id);
-    return void res.json(listOutboundForAccounts(accounts, q.limit));
+    const accounts = (await listAccountsForUser(req.userId)).map((a) => a.id);
+    return void res.json(await listOutboundForAccounts(accounts, q.limit));
   }
-  if (!isProd && q.accountId) return void res.json(listOutboundForAccounts([q.accountId], q.limit));
+  if (!isProd && q.accountId) return void res.json(await listOutboundForAccounts([q.accountId], q.limit));
   return void res.status(400).json({ error: 'accountId requis' });
 });
 
-apiRouter.post('/events/:id/read', isProd ? requireAuth : attachUser, (req: AuthRequest, res) => {
+apiRouter.post('/events/:id/read', isProd ? requireAuth : attachUser, async (req: AuthRequest, res) => {
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-  const ok = markEventRead(id, req.userId);
+  const ok = await markEventRead(id, req.userId);
   if (!ok) return void res.status(404).json({ error: 'événement introuvable' });
   void res.json({ ok: true });
 });

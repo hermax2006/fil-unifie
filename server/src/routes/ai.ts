@@ -21,7 +21,7 @@ const summarySchema = z.object({
 aiRouter.post('/ai/summary', isProd ? requireAuth : attachUser, validateBody(summarySchema), async (req: AuthRequest, res) => {
   if (!aiConfigured()) return void res.status(503).json({ error: 'IA non configurée (AI_API_KEY)' });
   const { connector } = (req as any).validatedBody as z.infer<typeof summarySchema>;
-  const events = listEvents(60, req.userId, { read: 'unread', connector });
+  const events = await listEvents(60, req.userId, { read: 'unread', connector });
   if (events.length === 0) return void res.json({ summary: null, count: 0 });
 
   try {
@@ -44,7 +44,7 @@ aiRouter.post('/ai/summary', isProd ? requireAuth : attachUser, validateBody(sum
 aiRouter.post('/ai/draft/:eventId', isProd ? requireAuth : attachUser, async (req: AuthRequest, res) => {
   if (!aiConfigured()) return void res.status(503).json({ error: 'IA non configurée (AI_API_KEY)' });
   const id = Array.isArray(req.params.eventId) ? req.params.eventId[0] : req.params.eventId;
-  const event = getEventContent(id, req.userId);
+  const event = await getEventContent(id, req.userId);
   if (!event) return void res.status(404).json({ error: 'événement introuvable' });
 
   try {

@@ -19,16 +19,16 @@ export const connectionsRouter = Router();
 
 const isProd = process.env.NODE_ENV === 'production';
 
-function resolveAccountId(req: AuthRequest, bodyAccountId?: string) {
-  if (req.userId) return findOrCreateAccountForUser(req.userId).id;
+async function resolveAccountId(req: AuthRequest, bodyAccountId?: string): Promise<string | null> {
+  if (req.userId) return (await findOrCreateAccountForUser(req.userId)).id;
   if (!isProd && bodyAccountId) return bodyAccountId;
   return null;
 }
 
-connectionsRouter.get('/webhook/endpoints', isProd ? requireAuth : attachUser, (req: AuthRequest, res) => {
-  const accountId = resolveAccountId(req, (req.query.accountId as string) || undefined);
+connectionsRouter.get('/webhook/endpoints', isProd ? requireAuth : attachUser, async (req: AuthRequest, res) => {
+  const accountId = await resolveAccountId(req, (req.query.accountId as string) || undefined);
   if (!accountId) return res.status(400).json({ error: 'accountId requis' });
-  const rows = listEndpointsForAccount(accountId).map((r: any) => ({
+  const rows = (await listEndpointsForAccount(accountId)).map((r: any) => ({
     id: r.id,
     connectorId: r.connector_id,
     // Le jeton d'URL est haché : impossible de réafficher l'ancienne URL.
@@ -39,15 +39,15 @@ connectionsRouter.get('/webhook/endpoints', isProd ? requireAuth : attachUser, (
   return res.json(rows);
 });
 
-connectionsRouter.get('/webhook/deliveries', isProd ? requireAuth : attachUser, (req: AuthRequest, res) => {
-  const accountId = resolveAccountId(req, (req.query.accountId as string) || undefined);
+connectionsRouter.get('/webhook/deliveries', isProd ? requireAuth : attachUser, async (req: AuthRequest, res) => {
+  const accountId = await resolveAccountId(req, (req.query.accountId as string) || undefined);
   if (!accountId) return res.status(400).json({ error: 'accountId requis' });
   const endpointId = req.query.endpointId as string;
   if (!endpointId) return res.status(400).json({ error: 'endpointId requis' });
   // L'endpoint doit appartenir au compte demandé : sinon 404 (pas d'information).
-  const owns = listEndpointsForAccount(accountId).some((r: any) => r.id === endpointId);
+  const owns = (await listEndpointsForAccount(accountId)).some((r: any) => r.id === endpointId);
   if (!owns) return res.status(404).json({ error: 'endpoint inconnu pour ce compte' });
-  return res.json(listDeliveriesForEndpoint(endpointId, 20));
+  return res.json(await listDeliveriesForEndpoint(endpointId, 20));
 });
 
 const generateSchema = z.object({
@@ -55,15 +55,15 @@ const generateSchema = z.object({
   accountId: z.string().optional(),
 });
 
-connectionsRouter.post('/webhook/generate', isProd ? requireAuth : attachUser, validateBody(generateSchema), (req: AuthRequest, res) => {
+connectionsRouter.post('/webhook/generate', isProd ? requireAuth : attachUser, validateBody(generateSchema), async (req: AuthRequest, res) => {
   const { connectorId, accountId: bodyAccountId } = (req as any).validatedBody as z.infer<typeof generateSchema>;
-  const accountId = resolveAccountId(req, bodyAccountId);
+  const accountId = await resolveAccountId(req, bodyAccountId);
   if (!accountId) return res.status(400).json({ error: 'accountId requis en dev sans auth' });
   if (!registry.get(connectorId)) return res.status(404).json({ error: 'connecteur inconnu' });
 
   const secret = generateWebhookSecret();
   const encrypted = encryptWebhookSecret(secret);
-  const result = createEndpoint(accountId, connectorId, encrypted);
+  const result = await createEndpoint(accountId, connectorId, encrypted);
   const url = `${req.protocol}://${req.get('host')}/webhooks/w/${result.pathToken}`;
   return res.json({
     ok: true,
@@ -75,34 +75,35 @@ connectionsRouter.post('/webhook/generate', isProd ? requireAuth : attachUser, v
   });
 });
 
-connectionsRouter.post('/webhook/endpoints/:id/revoke', isProd ? requireAuth : attachUser, (req: AuthRequest, res) => {
-  const accountId = resolveAccountId(req, req.body?.accountId);
+connectionsRouter.post('/webhook/endpoints/:id/revoke', isProd ? requireAuth : attachUser, async (req: AuthRequest, res) => {
+  const accountId = await resolveAccountId(req, req.body?.accountId);
   if (!accountId) return res.status(400).json({ error: 'accountId requis' });
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-  const ok = revokeEndpoint(id, accountId);
+  const ok = await revokeEndpoint(id, accountId);
   if (!ok) return res.status(404).json({ error: 'endpoint introuvable' });
   return res.json({ ok: true });
 });
 
-connectionsRouter.post('/webhook/endpoints/:id/rotate-secret', isProd ? requireAuth : attachUser, (req: AuthRequest, res) => {
-  const accountId = resolveAccountId(req, req.body?.accountId);
+connectionsRouter.post('/webhook/endpoints/:id/rotate-secret', isProd ? requireAuth : attachUser, async (req: AuthRequest, res) => {
+  const accountId = await resolveAccountId(req, req.body?.accountId);
   if (!accountId) return res.status(400).json({ error: 'accountId requis' });
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const secret = generateWebhookSecret();
   const encrypted = encryptWebhookSecret(secret);
-  const ok = rotateEndpointSecret(id, accountId, encrypted);
+  const ok = await rotateEndpointSecret(id, accountId, encrypted);
   if (!ok) return res.status(404).json({ error: 'endpoint introuvable ou inactif' });
-  logAudit({ userId: req.userId, accountId, action: 'webhook_secret_rotated', ip: req.ip, meta: { endpointId: id } });
+  await logAudit({ userId: req.userId, accountId, action: 'webhook_secret_rotated', ip: req.ip, meta: { endpointId: id } });
   return res.json({ ok: true, secret, warning: 'Nouveau secret généré. Il ne sera plus affiché.' });
 });
 
 connectionsRouter.get('/connector-connections', isProd ? requireAuth : attachUser, async (req: AuthRequest, res) => {
-  const accountId = resolveAccountId(req, (req.query.accountId as string) || undefined);
+  const accountId = await resolveAccountId(req, (req.query.accountId as string) || undefined);
   if (!accountId) return res.status(400).json({ error: 'accountId requis' });
   const { listConnections } = await import('../db/repos/connections.repo.js');
-  return res.json(listConnections(accountId).map((c) => {
-    const sync = getSyncState(c.id);
-    const latestRun = getLatestSyncRun(c.id);
+  const connections = await listConnections(accountId);
+  const rows = await Promise.all(connections.map(async (c) => {
+    const sync = await getSyncState(c.id);
+    const latestRun = await getLatestSyncRun(c.id);
     // Un polling réussi (même sans nouvel événement) invalide une ancienne erreur.
     const run = latestRun && (!sync?.last_polled_at || latestRun.started_at >= sync.last_polled_at)
       ? latestRun
@@ -121,6 +122,7 @@ connectionsRouter.get('/connector-connections', isProd ? requireAuth : attachUse
       needsReconnect: !!run && run.status === 'error' && /jeton|token|oauth|expir|révoqu|revoked|invalid_grant|unauthorized|401|authentif/i.test(run.error ?? ''),
     };
   }));
+  return res.json(rows);
 });
 
 connectionsRouter.post('/connector-connections', isProd ? requireAuth : attachUser, validateBody(z.object({
@@ -129,7 +131,7 @@ connectionsRouter.post('/connector-connections', isProd ? requireAuth : attachUs
   accountId: z.string().optional(),
 })), async (req: AuthRequest, res) => {
   const { connectorId, config, accountId: bodyAccountId } = (req as any).validatedBody;
-  const accountId = resolveAccountId(req, bodyAccountId);
+  const accountId = await resolveAccountId(req, bodyAccountId);
   if (!accountId) return res.status(400).json({ error: 'accountId requis' });
   if (!registry.get(connectorId)) return res.status(404).json({ error: 'connecteur inconnu' });
 
@@ -138,18 +140,18 @@ connectionsRouter.post('/connector-connections', isProd ? requireAuth : attachUs
   if (!check.ok) return res.status(400).json({ error: 'config invalide', details: check.details });
 
   // Plusieurs connexions par connecteur sont autorisées (ex. deux boîtes mail).
-  const id = createConnection(accountId, connectorId, config);
+  const id = await createConnection(accountId, connectorId, config);
   return res.json({ ok: true, id });
 });
 
 // Supprime une connexion (sync_state/sync_runs sont purgés par cascade).
-connectionsRouter.delete('/connector-connections/:id', isProd ? requireAuth : attachUser, (req: AuthRequest, res) => {
-  const accountId = resolveAccountId(req, (req.query.accountId as string) || undefined);
+connectionsRouter.delete('/connector-connections/:id', isProd ? requireAuth : attachUser, async (req: AuthRequest, res) => {
+  const accountId = await resolveAccountId(req, (req.query.accountId as string) || undefined);
   if (!accountId) return res.status(400).json({ error: 'accountId requis' });
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-  const ok = deleteConnection(id, accountId);
+  const ok = await deleteConnection(id, accountId);
   if (!ok) return res.status(404).json({ error: 'connexion introuvable' });
-  logAudit({ userId: req.userId, accountId, action: 'connection_deleted', ip: req.ip, meta: { connectionId: id } });
+  await logAudit({ userId: req.userId, accountId, action: 'connection_deleted', ip: req.ip, meta: { connectionId: id } });
   return res.json({ ok: true });
 });
 
@@ -157,18 +159,18 @@ connectionsRouter.patch('/connector-connections/:id', isProd ? requireAuth : att
   active: z.boolean().optional(),
   config: z.record(z.any()).optional(),
   accountId: z.string().optional(),
-})), (req: AuthRequest, res) => {
+})), async (req: AuthRequest, res) => {
   const { active, config, accountId: bodyAccountId } = (req as any).validatedBody;
-  const accountId = resolveAccountId(req, bodyAccountId);
+  const accountId = await resolveAccountId(req, bodyAccountId);
   if (!accountId) return res.status(400).json({ error: 'accountId requis' });
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-  const row = getConnection(id, accountId);
+  const row = await getConnection(id, accountId);
   if (!row) return res.status(404).json({ error: 'connexion introuvable' });
   if (config !== undefined) {
     const check = validateConnectorConfig(row.connector_id, config);
     if (!check.ok) return res.status(400).json({ error: 'config invalide', details: check.details });
   }
-  const ok = updateConnection(id, accountId, { active, config });
+  const ok = await updateConnection(id, accountId, { active, config });
   return res.json({ ok: true });
 });
 
@@ -176,12 +178,12 @@ connectionsRouter.patch('/connector-connections/:id', isProd ? requireAuth : att
 connectionsRouter.put('/connector-connections/:id/tokens', isProd ? requireAuth : attachUser, validateBody(z.object({
   tokens: z.record(z.any()),
   accountId: z.string().optional(),
-})), (req: AuthRequest, res) => {
+})), async (req: AuthRequest, res) => {
   const { tokens, accountId: bodyAccountId } = (req as any).validatedBody;
-  const accountId = resolveAccountId(req, bodyAccountId);
+  const accountId = await resolveAccountId(req, bodyAccountId);
   if (!accountId) return res.status(400).json({ error: 'accountId requis' });
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-  const row = getConnection(id, accountId);
+  const row = await getConnection(id, accountId);
   if (!row) return res.status(404).json({ error: 'connexion introuvable' });
   const hasPassword = typeof tokens?.pass === 'string' && !!tokens.pass.trim();
   const hasOAuth = tokens?.authType === 'oauth2' && typeof tokens?.accessToken === 'string';
@@ -189,27 +191,27 @@ connectionsRouter.put('/connector-connections/:id/tokens', isProd ? requireAuth 
     return res.status(400).json({ error: 'mot de passe IMAP ou jeton OAuth requis (tokens.pass / tokens.accessToken)' });
   }
   const encrypted = encryptToken(JSON.stringify(tokens));
-  setConnectionTokens(id, accountId, encrypted);
-  logAudit({ userId: req.userId, accountId, action: 'connection_tokens_updated', ip: req.ip, meta: { connectionId: id } });
+  await setConnectionTokens(id, accountId, encrypted);
+  await logAudit({ userId: req.userId, accountId, action: 'connection_tokens_updated', ip: req.ip, meta: { connectionId: id } });
   return res.json({ ok: true });
 });
 
 // Régénère URL + secret d'un endpoint (l'ancienne URL et l'ancien secret sont invalidés).
-connectionsRouter.post('/webhook/endpoints/:id/rotate', isProd ? requireAuth : attachUser, (req: AuthRequest, res) => {
-  const accountId = resolveAccountId(req, req.body?.accountId);
+connectionsRouter.post('/webhook/endpoints/:id/rotate', isProd ? requireAuth : attachUser, async (req: AuthRequest, res) => {
+  const accountId = await resolveAccountId(req, req.body?.accountId);
   if (!accountId) return res.status(400).json({ error: 'accountId requis' });
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
 
   const rawToken = generatePathToken();
   const tokenHash = hashPathToken(rawToken);
-  if (!rotateEndpointToken(id, accountId, tokenHash)) {
+  if (!(await rotateEndpointToken(id, accountId, tokenHash))) {
     return res.status(404).json({ error: 'endpoint introuvable ou inactif' });
   }
 
   const secret = generateWebhookSecret();
-  rotateEndpointSecret(id, accountId, encryptWebhookSecret(secret));
+  await rotateEndpointSecret(id, accountId, encryptWebhookSecret(secret));
 
-  logAudit({ userId: req.userId, accountId, action: 'webhook_endpoint_rotated', ip: req.ip, meta: { endpointId: id } });
+  await logAudit({ userId: req.userId, accountId, action: 'webhook_endpoint_rotated', ip: req.ip, meta: { endpointId: id } });
   const url = `${req.protocol}://${req.get('host')}/webhooks/w/${rawToken}`;
   return res.json({
     ok: true,
@@ -222,11 +224,11 @@ connectionsRouter.post('/webhook/endpoints/:id/rotate', isProd ? requireAuth : a
 
 // Teste la connexion/config sans polling ni écriture d'événements (ex. IMAP).
 connectionsRouter.post('/connector-connections/:id/test', isProd ? requireAuth : attachUser, async (req: AuthRequest, res) => {
-  const accountId = resolveAccountId(req, req.body?.accountId);
+  const accountId = await resolveAccountId(req, req.body?.accountId);
   if (!accountId) return res.status(400).json({ error: 'accountId requis' });
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
 
-  const row = getConnection(id, accountId);
+  const row = await getConnection(id, accountId);
   if (!row) return res.status(404).json({ error: 'connexion introuvable' });
 
   const connector = registry.get(row.connector_id);

@@ -15,7 +15,7 @@ import { startOutboundRetry, stopOutboundRetry } from './outbound/retry.js';
 import { mountQueueDashboard } from './queues/dashboard.js';
 import { webhookLimiter, apiLimiter } from './middleware/rate-limit.js';
 
-migrate();
+await migrate();
 
 const app = express();
 if (config.isProd) app.set('trust proxy', 1);

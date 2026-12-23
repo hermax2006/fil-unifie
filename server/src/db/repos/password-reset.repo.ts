@@ -1,4 +1,4 @@
-import { db } from '../client.js';
+import { get, run } from '../client.js';
 import { createHash, randomBytes } from 'node:crypto';
 
 export interface PasswordResetRow {
@@ -14,35 +14,35 @@ function hashToken(token: string): string {
 }
 
 /** Crée un jeton à usage unique (1 h) et renvoie le jeton en clair (jamais stocké tel quel). */
-export function createPasswordResetToken(userId: string, ttlMinutes = 60): { token: string; expiresAt: string } {
+export async function createPasswordResetToken(userId: string, ttlMinutes = 60): Promise<{ token: string; expiresAt: string }> {
   const token = randomBytes(32).toString('hex');
   const now = new Date();
   const expiresAt = new Date(now.getTime() + ttlMinutes * 60 * 1000).toISOString();
   // Un seul jeton actif à la fois par utilisateur.
-  db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ?').run(userId);
-  db.prepare(`
+  await run('DELETE FROM password_reset_tokens WHERE user_id = ?', [userId]);
+  await run(`
     INSERT INTO password_reset_tokens (token_hash, user_id, expires_at, created_at)
     VALUES (?, ?, ?, ?)
-  `).run(hashToken(token), userId, expiresAt, now.toISOString());
+  `, [hashToken(token), userId, expiresAt, now.toISOString()]);
   return { token, expiresAt };
 }
 
-/** Renvoie l'utilisateur associé si le jeton est valide (non utilisé, non expiré). */
-export function findValidPasswordReset(token: string): PasswordResetRow | undefined {
+/** Renvoie le jeton si valide (non utilisé, non expiré). */
+export async function findValidPasswordReset(token: string): Promise<PasswordResetRow | undefined> {
   if (!/^[a-f0-9]{64}$/i.test(token)) return undefined;
-  const row = db.prepare('SELECT * FROM password_reset_tokens WHERE token_hash = ?').get(hashToken(token)) as PasswordResetRow | undefined;
+  const row = await get<PasswordResetRow>('SELECT * FROM password_reset_tokens WHERE token_hash = ?', [hashToken(token)]);
   if (!row || row.used_at) return undefined;
   if (new Date(row.expires_at).getTime() < Date.now()) return undefined;
   return row;
 }
 
-/** Marque le jeton comme utilisé (à appeler dans la même transaction que le changement de mot de passe). */
-export function consumePasswordReset(token: string): boolean {
-  const info = db.prepare('UPDATE password_reset_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL').run(new Date().toISOString(), hashToken(token));
+export async function consumePasswordReset(token: string): Promise<boolean> {
+  const info = await run('UPDATE password_reset_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL', [new Date().toISOString(), hashToken(token)]);
   return info.changes > 0;
 }
 
-export function purgeExpiredPasswordResets(): number {
-  const info = db.prepare("DELETE FROM password_reset_tokens WHERE expires_at < datetime('now', '-1 day')").run();
+export async function purgeExpiredPasswordResets(): Promise<number> {
+  const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const info = await run('DELETE FROM password_reset_tokens WHERE expires_at < ?', [cutoff]);
   return info.changes;
 }

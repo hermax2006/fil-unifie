@@ -1,4 +1,4 @@
-import { db } from '../client.js';
+import { all, get, run } from '../client.js';
 import { randomBytes } from 'node:crypto';
 
 export interface ConnectorConnectionRow {
@@ -13,30 +13,32 @@ export interface ConnectorConnectionRow {
 }
 
 /** Crée une nouvelle connexion ; plusieurs connexions par connecteur sont autorisées. */
-export function createConnection(accountId: string, connectorId: string, config?: unknown): string {
+export async function createConnection(accountId: string, connectorId: string, config?: unknown): Promise<string> {
   const id = randomBytes(16).toString('hex');
   const now = new Date().toISOString();
-  db.prepare(`INSERT INTO connector_connections (id, account_id, connector_id, active, config_json, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?, ?)`)
-    .run(id, accountId, connectorId, config ? JSON.stringify(config) : null, now, now);
+  await run(
+    'INSERT INTO connector_connections (id, account_id, connector_id, active, config_json, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?, ?)',
+    [id, accountId, connectorId, config ? JSON.stringify(config) : null, now, now],
+  );
   return id;
 }
 
-export function deleteConnection(id: string, accountId: string): boolean {
-  const info = db.prepare('DELETE FROM connector_connections WHERE id = ? AND account_id = ?').run(id, accountId);
+export async function deleteConnection(id: string, accountId: string): Promise<boolean> {
+  const info = await run('DELETE FROM connector_connections WHERE id = ? AND account_id = ?', [id, accountId]);
   return info.changes > 0;
 }
 
-export function listConnections(accountId: string): ConnectorConnectionRow[] {
-  return db.prepare('SELECT * FROM connector_connections WHERE account_id = ? ORDER BY created_at DESC').all(accountId) as ConnectorConnectionRow[];
+export async function listConnections(accountId: string): Promise<ConnectorConnectionRow[]> {
+  return all<ConnectorConnectionRow>('SELECT * FROM connector_connections WHERE account_id = ? ORDER BY created_at DESC', [accountId]);
 }
 
-export function setConnectionActive(id: string, accountId: string, active: boolean): boolean {
-  const info = db.prepare("UPDATE connector_connections SET active = ?, updated_at = datetime('now') WHERE id = ? AND account_id = ?").run(active ? 1 : 0, id, accountId);
+export async function setConnectionActive(id: string, accountId: string, active: boolean): Promise<boolean> {
+  const info = await run('UPDATE connector_connections SET active = ?, updated_at = ? WHERE id = ? AND account_id = ?', [active ? 1 : 0, new Date().toISOString(), id, accountId]);
   return info.changes > 0;
 }
 
-export function setConnectionTokens(id: string, accountId: string, encryptedTokensJson: string | null): boolean {
-  const info = db.prepare("UPDATE connector_connections SET encrypted_tokens_json = ?, updated_at = datetime('now') WHERE id = ? AND account_id = ?").run(encryptedTokensJson, id, accountId);
+export async function setConnectionTokens(id: string, accountId: string, encryptedTokensJson: string | null): Promise<boolean> {
+  const info = await run('UPDATE connector_connections SET encrypted_tokens_json = ?, updated_at = ? WHERE id = ? AND account_id = ?', [encryptedTokensJson, new Date().toISOString(), id, accountId]);
   return info.changes > 0;
 }
 
@@ -45,21 +47,21 @@ export interface PollingConnectionRow extends ConnectorConnectionRow {
 }
 
 /** Connexions actives, avec le propriétaire (pour attribuer les événements). */
-export function listActiveConnectionsForPolling(): PollingConnectionRow[] {
-  return db.prepare(`
+export async function listActiveConnectionsForPolling(): Promise<PollingConnectionRow[]> {
+  return all<PollingConnectionRow>(`
     SELECT cc.*, a.user_id
     FROM connector_connections cc
     JOIN accounts a ON a.id = cc.account_id
     WHERE cc.active = 1
     ORDER BY cc.updated_at ASC
-  `).all() as PollingConnectionRow[];
+  `);
 }
 
-export function updateConnection(
+export async function updateConnection(
   id: string,
   accountId: string,
   patch: { active?: boolean; config?: unknown },
-): boolean {
+): Promise<boolean> {
   const fields: string[] = [];
   const params: unknown[] = [];
   if (patch.active !== undefined) {
@@ -71,23 +73,22 @@ export function updateConnection(
     params.push(patch.config === null ? null : JSON.stringify(patch.config));
   }
   if (fields.length === 0) return false;
-  fields.push("updated_at = datetime('now')");
-  params.push(id, accountId);
-  const info = db.prepare(`UPDATE connector_connections SET ${fields.join(', ')} WHERE id = ? AND account_id = ?`).run(...params);
+  fields.push('updated_at = ?');
+  params.push(new Date().toISOString(), id, accountId);
+  const info = await run(`UPDATE connector_connections SET ${fields.join(', ')} WHERE id = ? AND account_id = ?`, params as any[]);
   return info.changes > 0;
 }
 
-export function getConnection(id: string, accountId: string): ConnectorConnectionRow | undefined {
-  return db.prepare('SELECT * FROM connector_connections WHERE id = ? AND account_id = ?')
-    .get(id, accountId) as ConnectorConnectionRow | undefined;
+export async function getConnection(id: string, accountId: string): Promise<ConnectorConnectionRow | undefined> {
+  return get<ConnectorConnectionRow>('SELECT * FROM connector_connections WHERE id = ? AND account_id = ?', [id, accountId]);
 }
 
 /** Connexion active d'un type donné pour un compte (ex. IMAP pour répondre). */
-export function findActiveConnection(accountId: string, connectorId: string): ConnectorConnectionRow | undefined {
-  return db.prepare(`
+export async function findActiveConnection(accountId: string, connectorId: string): Promise<ConnectorConnectionRow | undefined> {
+  return get<ConnectorConnectionRow>(`
     SELECT * FROM connector_connections
     WHERE account_id = ? AND connector_id = ? AND active = 1
     ORDER BY updated_at DESC
     LIMIT 1
-  `).get(accountId, connectorId) as ConnectorConnectionRow | undefined;
+  `, [accountId, connectorId]);
 }

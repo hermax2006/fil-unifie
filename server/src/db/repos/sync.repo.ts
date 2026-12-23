@@ -1,4 +1,4 @@
-import { db } from '../client.js';
+import { all, get, run } from '../client.js';
 import { randomBytes } from 'node:crypto';
 
 export interface SyncStateRow {
@@ -19,67 +19,62 @@ export interface SyncRunRow {
   error: string | null;
 }
 
-export function getSyncState(connectionId: string, resource = 'default'): SyncStateRow | undefined {
-  return db.prepare(
-    'SELECT * FROM sync_state WHERE connection_id = ? AND resource = ?',
-  ).get(connectionId, resource) as SyncStateRow | undefined;
+export async function getSyncState(connectionId: string, resource = 'default'): Promise<SyncStateRow | undefined> {
+  return get<SyncStateRow>('SELECT * FROM sync_state WHERE connection_id = ? AND resource = ?', [connectionId, resource]);
 }
 
 /** Tous les états d'une connexion (un par ressource : dossiers IMAP...). */
-export function listSyncStates(connectionId: string): SyncStateRow[] {
-  return db.prepare('SELECT * FROM sync_state WHERE connection_id = ?').all(connectionId) as SyncStateRow[];
+export async function listSyncStates(connectionId: string): Promise<SyncStateRow[]> {
+  return all<SyncStateRow>('SELECT * FROM sync_state WHERE connection_id = ?', [connectionId]);
 }
 
 /** Enregistre le curseur et la date du dernier polling réussi. */
-export function saveSyncState(
+export async function saveSyncState(
   connectionId: string,
   cursor: string | null,
   lastPolledAt: string,
   resource = 'default',
-): void {
+): Promise<void> {
   const now = new Date().toISOString();
-  db.prepare(`
+  await run(`
     INSERT INTO sync_state (connection_id, resource, cursor, last_polled_at, updated_at)
     VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(connection_id, resource) DO UPDATE SET
       cursor = excluded.cursor,
       last_polled_at = excluded.last_polled_at,
       updated_at = excluded.updated_at
-  `).run(connectionId, resource, cursor, lastPolledAt, now);
+  `, [connectionId, resource, cursor, lastPolledAt, now]);
 }
 
-export function startSyncRun(connectionId: string, startedAt = new Date().toISOString()): string {
+export async function startSyncRun(connectionId: string, startedAt = new Date().toISOString()): Promise<string> {
   const id = randomBytes(12).toString('hex');
-  db.prepare(`
+  await run(`
     INSERT INTO sync_runs (id, connection_id, started_at, status)
     VALUES (?, ?, ?, 'running')
-  `).run(id, connectionId, startedAt);
+  `, [id, connectionId, startedAt]);
   return id;
 }
 
-export function finishSyncRun(
+export async function finishSyncRun(
   id: string,
   status: 'ok' | 'error',
   eventsCount = 0,
   error?: string,
-): void {
-  db.prepare(`
+): Promise<void> {
+  await run(`
     UPDATE sync_runs
     SET finished_at = ?, status = ?, events_count = ?, error = ?
     WHERE id = ?
-  `).run(new Date().toISOString(), status, eventsCount, error ?? null, id);
+  `, [new Date().toISOString(), status, eventsCount, error ?? null, id]);
 }
 
-export function getLatestSyncRun(connectionId: string): SyncRunRow | undefined {
-  return db.prepare(
-    'SELECT * FROM sync_runs WHERE connection_id = ? ORDER BY started_at DESC LIMIT 1',
-  ).get(connectionId) as SyncRunRow | undefined;
+export async function getLatestSyncRun(connectionId: string): Promise<SyncRunRow | undefined> {
+  return get<SyncRunRow>('SELECT * FROM sync_runs WHERE connection_id = ? ORDER BY started_at DESC LIMIT 1', [connectionId]);
 }
 
-/** Purge l'historique au-delà de N jours (appelable plus tard par une tâche planifiée). */
-export function purgeSyncRuns(olderThanDays = 30): number {
-  const info = db.prepare(
-    "DELETE FROM sync_runs WHERE started_at < datetime('now', ?)",
-  ).run(`-${olderThanDays} days`);
+/** Purge l'historique au-delà de N jours. */
+export async function purgeSyncRuns(olderThanDays = 30): Promise<number> {
+  const cutoff = new Date(Date.now() - olderThanDays * 24 * 60 * 60 * 1000).toISOString();
+  const info = await run('DELETE FROM sync_runs WHERE started_at < ?', [cutoff]);
   return info.changes;
 }

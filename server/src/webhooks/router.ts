@@ -18,7 +18,7 @@ export const webhooksRouter = Router();
 
 /** Nouveau mode sécurisé : par point d'entrée unique (path_token) */
 webhooksRouter.post('/w/:pathToken', async (req, res) => {
-  const endpoint = resolveEndpoint(req.params.pathToken);
+  const endpoint = await resolveEndpoint(req.params.pathToken);
   if (!endpoint || !endpoint.active) return void res.status(404).json({ error: 'point d\'entrée inconnu ou désactivé' });
 
   const connector = registry.get(endpoint.connector_id);
@@ -40,7 +40,7 @@ webhooksRouter.post('/w/:pathToken', async (req, res) => {
   }
 
   if (!wr.rawBody || !connector.verifyWebhook(wr, secret)) {
-    recordDelivery({
+    await recordDelivery({
       endpointId: endpoint.id,
       accountId: endpoint.account_id,
       connectorId: endpoint.connector_id,
@@ -53,7 +53,7 @@ webhooksRouter.post('/w/:pathToken', async (req, res) => {
 
   const handshake = connector.handshake(wr);
   if (handshake !== undefined) {
-    recordDelivery({
+    await recordDelivery({
       endpointId: endpoint.id,
       accountId: endpoint.account_id,
       connectorId: endpoint.connector_id,
@@ -66,7 +66,7 @@ webhooksRouter.post('/w/:pathToken', async (req, res) => {
   let events = connector.normalize(wr, endpoint.account_id);
   // Enrichissement facultatif (ex. nom affiché Slack) : jamais bloquant.
   try {
-    const connection = findActiveConnection(endpoint.account_id, endpoint.connector_id);
+    const connection = await findActiveConnection(endpoint.account_id, endpoint.connector_id);
     if (connection) {
       const tokens = await freshConnectionTokens(connection);
       events = await connector.enrich(events, { accountId: endpoint.account_id, tokens });
@@ -74,9 +74,9 @@ webhooksRouter.post('/w/:pathToken', async (req, res) => {
   } catch {
     // On garde les événements normalisés tels quels.
   }
-  const userId = findAccountById(endpoint.account_id)?.user_id ?? null;
+  const userId = (await findAccountById(endpoint.account_id))?.user_id ?? null;
   await Promise.all(events.map((event) => enqueueEvent(event, userId)));
-  recordDelivery({
+  await recordDelivery({
     endpointId: endpoint.id,
     accountId: endpoint.account_id,
     connectorId: endpoint.connector_id,
@@ -110,7 +110,7 @@ webhooksRouter.post('/:connector/:accountId', async (req, res) => {
   if (handshake !== undefined) return void res.json(handshake);
 
   const events = connector.normalize(wr, req.params.accountId);
-  const userId = findAccountById(req.params.accountId)?.user_id ?? null;
+  const userId = (await findAccountById(req.params.accountId))?.user_id ?? null;
   await Promise.all(events.map((event) => enqueueEvent(event, userId)));
   res.status(200).json({ accepted: events.length });
 });

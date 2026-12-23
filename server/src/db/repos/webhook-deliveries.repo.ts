@@ -1,10 +1,6 @@
-import { db } from '../client.js';
+import { all, run } from '../client.js';
 import { randomUUID } from 'node:crypto';
 
-/**
- * Historique des livraisons webhook : chaque POST reçu sur un endpoint
- * (accepté ou rejeté). Purge légère à chaque écriture pour ne pas gonfler.
- */
 export interface DeliveryRow {
   id: string;
   endpointId: string;
@@ -17,7 +13,7 @@ export interface DeliveryRow {
   createdAt: string;
 }
 
-export function recordDelivery(input: {
+export async function recordDelivery(input: {
   endpointId: string;
   accountId: string;
   connectorId: string;
@@ -25,13 +21,12 @@ export function recordDelivery(input: {
   eventsCount?: number;
   error?: string;
   sourceIp?: string;
-}): void {
-  const id = randomUUID();
-  db.prepare(`
+}): Promise<void> {
+  await run(`
     INSERT INTO webhook_deliveries (id, endpoint_id, account_id, connector_id, status, events_count, error, source_ip, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    id,
+  `, [
+    randomUUID(),
     input.endpointId,
     input.accountId,
     input.connectorId,
@@ -40,16 +35,16 @@ export function recordDelivery(input: {
     input.error?.slice(0, 500) ?? null,
     input.sourceIp ?? null,
     new Date().toISOString(),
-  );
+  ]);
 }
 
-export function listDeliveriesForEndpoint(endpointId: string, limit = 20): DeliveryRow[] {
-  const rows = db.prepare(`
+export async function listDeliveriesForEndpoint(endpointId: string, limit = 20): Promise<DeliveryRow[]> {
+  const rows = await all<any>(`
     SELECT * FROM webhook_deliveries
     WHERE endpoint_id = ?
     ORDER BY created_at DESC
     LIMIT ?
-  `).all(endpointId, limit) as any[];
+  `, [endpointId, limit]);
   return rows.map((r) => ({
     id: r.id,
     endpointId: r.endpoint_id,
@@ -63,9 +58,9 @@ export function listDeliveriesForEndpoint(endpointId: string, limit = 20): Deliv
   }));
 }
 
-/** Garde l'historique raisonnable : purge au-delà de N jours et par endpoint. */
-export function purgeDeliveries(keepDays = 7): number {
+/** Garde l'historique raisonnable : purge au-delà de N jours. */
+export async function purgeDeliveries(keepDays = 7): Promise<number> {
   const cutoff = new Date(Date.now() - keepDays * 24 * 60 * 60 * 1000).toISOString();
-  const info = db.prepare('DELETE FROM webhook_deliveries WHERE created_at < ?').run(cutoff);
+  const info = await run('DELETE FROM webhook_deliveries WHERE created_at < ?', [cutoff]);
   return info.changes;
 }

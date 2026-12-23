@@ -1,4 +1,4 @@
-import { db } from '../client.js';
+import { all, get, run, transaction } from '../client.js';
 import type { UnifiedEvent } from '@fil/shared';
 import { createHash, randomUUID } from 'node:crypto';
 
@@ -15,51 +15,36 @@ export function makeDedupKey(e: UnifiedEvent): string {
   return createHash('sha256').update(base).digest('hex');
 }
 
-export function addEventRow(e: UnifiedEvent & { userId?: string | null; dedupKey?: string }): boolean {
+export async function addEventRow(e: UnifiedEvent & { userId?: string | null; dedupKey?: string }): Promise<boolean> {
   const dedupKey = e.dedupKey ?? makeDedupKey(e);
-  const stmt = db.prepare(`
-    INSERT INTO events (
-      id, user_id, account_id, connector_id, connection_id, external_id, dedup_key, kind, author_json, title, body, url, occurred_at, received_at, read_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  const attachmentStmt = db.prepare(`
-    INSERT INTO event_attachments (id, event_id, filename, content_type, size, meta_json)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `);
-  const insert = db.transaction(() => {
-    stmt.run(
-      e.id,
-      e.userId ?? null,
-      e.accountId,
-      e.connector,
-      e.connectionId ?? null,
-      e.externalId ?? null,
-      dedupKey,
-      e.kind,
-      e.author ? JSON.stringify(e.author) : null,
-      e.title ?? null,
-      e.body,
-      e.url ?? null,
-      e.occurredAt,
-      e.receivedAt,
-      e.readAt ?? null,
-    );
-    for (const [i, a] of (e.attachments ?? []).entries()) {
-      // Métadonnées de re-téléchargement (IMAP : dossier + UID + position).
-      const meta = a.mailbox || a.uid !== undefined || a.index !== undefined
-        ? JSON.stringify({ mailbox: a.mailbox, uid: a.uid, index: a.index })
-        : null;
-      attachmentStmt.run(randomUUID(), e.id, a.filename, a.contentType ?? null, a.size ?? null, meta);
-    }
-  });
-
+  const cols = [
+    'id', 'user_id', 'account_id', 'connector_id', 'connection_id', 'external_id',
+    'dedup_key', 'kind', 'author_json', 'title', 'body', 'url', 'occurred_at', 'received_at', 'read_at',
+  ].join(', ');
+  const markers = Array(15).fill('?').join(', ');
   try {
-    insert();
+    await transaction(async (tx) => {
+      await tx.run(
+        `INSERT INTO events (${cols}) VALUES (${markers})`,
+        [
+          e.id, e.userId ?? null, e.accountId, e.connector, e.connectionId ?? null, e.externalId ?? null,
+          dedupKey, e.kind, e.author ? JSON.stringify(e.author) : null, e.title ?? null, e.body,
+          e.url ?? null, e.occurredAt, e.receivedAt, e.readAt ?? null,
+        ],
+      );
+      for (const [i, a] of (e.attachments ?? []).entries()) {
+        const meta = a.mailbox || a.uid !== undefined || a.index !== undefined
+          ? JSON.stringify({ mailbox: a.mailbox, uid: a.uid, index: a.index })
+          : null;
+        await tx.run(
+          'INSERT INTO event_attachments (id, event_id, filename, content_type, size, meta_json) VALUES (?, ?, ?, ?, ?, ?)',
+          [randomUUID(), e.id, a.filename, a.contentType ?? null, a.size ?? null, meta],
+        );
+      }
+    });
     return true;
   } catch (err: any) {
-    if (err?.code === 'SQLITE_CONSTRAINT_UNIQUE') {
-      return false; // déjà existant
-    }
+    if (err?.code === 'SQLITE_CONSTRAINT_UNIQUE' || err?.code === '23505') return false;
     throw err;
   }
 }
@@ -73,7 +58,7 @@ export interface EventFilters {
   before?: string;
 }
 
-export function listEvents(limit = 100, userId?: string, filters: EventFilters = {}): UnifiedEvent[] {
+export async function listEvents(limit = 100, userId?: string, filters: EventFilters = {}): Promise<UnifiedEvent[]> {
   const where: string[] = [];
   const params: any[] = [];
 
@@ -92,7 +77,7 @@ export function listEvents(limit = 100, userId?: string, filters: EventFilters =
   if (filters.read === 'read') where.push('read_at IS NOT NULL');
   if (filters.read === 'unread') where.push('read_at IS NULL');
   if (filters.search) {
-    where.push('(title LIKE ? OR body LIKE ? OR author_json LIKE ?)');
+    where.push('(LOWER(title) LIKE LOWER(?) OR LOWER(body) LIKE LOWER(?) OR LOWER(author_json) LIKE LOWER(?))');
     const like = `%${filters.search}%`;
     params.push(like, like, like);
   }
@@ -102,34 +87,34 @@ export function listEvents(limit = 100, userId?: string, filters: EventFilters =
   }
 
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  const stmt = db.prepare(`
-    SELECT id, connector_id as connector, account_id as accountId, connection_id as connectionId, external_id as externalId, kind, author_json, title, body, url, occurred_at as occurredAt, received_at as receivedAt, read_at as readAt
+  const rows = await all<any>(`
+    SELECT id, connector_id as connector, account_id as "accountId", connection_id as "connectionId",
+           external_id as "externalId", kind, author_json, title, body, url,
+           occurred_at as "occurredAt", received_at as "receivedAt", read_at as "readAt"
     FROM events
     ${whereSql}
     ORDER BY received_at DESC
     LIMIT ?
-  `);
-  params.push(limit);
-  const rows = stmt.all(...params) as any[];
+  `, [...params, limit]);
 
   const attachmentsByEvent = new Map<string, { filename: string; contentType?: string; size?: number }[]>();
   if (rows.length > 0) {
     const placeholders = rows.map(() => '?').join(',');
-    const attachments = db.prepare(`
-      SELECT event_id as eventId, filename, content_type as contentType, size
+    const attachments = await all<any>(`
+      SELECT event_id as "eventId", filename, content_type as "contentType", size
       FROM event_attachments
       WHERE event_id IN (${placeholders})
-      ORDER BY rowid ASC
-    `).all(...rows.map((r) => r.id)) as { eventId: string; filename: string; contentType: string | null; size: number | null }[];
+      ORDER BY id ASC
+    `, rows.map((r) => r.id));
 
-    for (const a of attachments) {
-      const list = attachmentsByEvent.get(a.eventId) ?? [];
+    for (const att of attachments) {
+      const list = attachmentsByEvent.get(att.eventId) ?? [];
       list.push({
-        filename: a.filename,
-        contentType: a.contentType ?? undefined,
-        size: a.size ?? undefined,
+        filename: att.filename,
+        contentType: att.contentType ?? undefined,
+        size: att.size ?? undefined,
       });
-      attachmentsByEvent.set(a.eventId, list);
+      attachmentsByEvent.set(att.eventId, list);
     }
   }
 
@@ -151,13 +136,43 @@ export function listEvents(limit = 100, userId?: string, filters: EventFilters =
   }));
 }
 
-export function markEventRead(id: string, userId?: string): boolean {
+export async function markEventRead(id: string, userId?: string): Promise<boolean> {
   const now = new Date().toISOString();
-  const stmt = userId
-    ? db.prepare('UPDATE events SET read_at = COALESCE(read_at, ?) WHERE id = ? AND (user_id = ? OR user_id IS NULL)')
-    : db.prepare('UPDATE events SET read_at = COALESCE(read_at, ?) WHERE id = ?');
-  const info = userId ? stmt.run(now, id, userId) : stmt.run(now, id);
+  const info = userId
+    ? await run('UPDATE events SET read_at = COALESCE(read_at, ?) WHERE id = ? AND (user_id = ? OR user_id IS NULL)', [now, id, userId])
+    : await run('UPDATE events SET read_at = COALESCE(read_at, ?) WHERE id = ?', [now, id]);
   return info.changes > 0;
+}
+
+export async function countUnread(userId?: string): Promise<number> {
+  const row = userId
+    ? await get<{ c: number }>('SELECT COUNT(*) as c FROM events WHERE read_at IS NULL AND (user_id = ? OR user_id IS NULL)', [userId])
+    : await get<{ c: number }>('SELECT COUNT(*) as c FROM events WHERE read_at IS NULL');
+  return Number(row?.c ?? 0);
+}
+
+/** Non-lus par connecteur : pour le menu radial (badges par app). */
+export async function countUnreadByConnector(userId?: string): Promise<Record<string, number>> {
+  const rows = userId
+    ? await all<{ connector: string; c: number }>('SELECT connector_id as connector, COUNT(*) as c FROM events WHERE read_at IS NULL AND (user_id = ? OR user_id IS NULL) GROUP BY connector_id', [userId])
+    : await all<{ connector: string; c: number }>('SELECT connector_id as connector, COUNT(*) as c FROM events WHERE read_at IS NULL GROUP BY connector_id');
+  return Object.fromEntries(rows.map((r) => [r.connector, Number(r.c)]));
+}
+
+/** Nombre total d'événements (vues « Tout » et compteurs de la sidebar). */
+export async function countEvents(userId?: string): Promise<number> {
+  const row = userId
+    ? await get<{ c: number }>('SELECT COUNT(*) as c FROM events WHERE user_id = ? OR user_id IS NULL', [userId])
+    : await get<{ c: number }>('SELECT COUNT(*) as c FROM events');
+  return Number(row?.c ?? 0);
+}
+
+export async function markAllRead(userId?: string): Promise<number> {
+  const now = new Date().toISOString();
+  const info = userId
+    ? await run('UPDATE events SET read_at = ? WHERE read_at IS NULL AND (user_id = ? OR user_id IS NULL)', [now, userId])
+    : await run('UPDATE events SET read_at = ? WHERE read_at IS NULL', [now]);
+  return info.changes;
 }
 
 /*
@@ -168,40 +183,6 @@ export function markEventRead(id: string, userId?: string): boolean {
  * - addEventRow() : insère en BDD, retourne false si doublon (UNIQUE sur dedup_key)
  * - listEvents() : récupère les événements, filtrable par utilisateur
  */
-
-
-export function countUnread(userId?: string): number {
-  const stmt = userId
-    ? db.prepare('SELECT COUNT(*) as c FROM events WHERE read_at IS NULL AND (user_id = ? OR user_id IS NULL)')
-    : db.prepare('SELECT COUNT(*) as c FROM events WHERE read_at IS NULL');
-  const row = (userId ? stmt.get(userId) : stmt.get()) as { c: number };
-  return row.c;
-}
-
-/** Non-lus par connecteur : pour le menu radial (badges par app). */
-export function countUnreadByConnector(userId?: string): Record<string, number> {
-  const rows = (userId
-    ? db.prepare("SELECT connector_id as connector, COUNT(*) as c FROM events WHERE read_at IS NULL AND (user_id = ? OR user_id IS NULL) GROUP BY connector_id")
-      .all(userId)
-    : db.prepare("SELECT connector_id as connector, COUNT(*) as c FROM events WHERE read_at IS NULL GROUP BY connector_id").all()) as { connector: string; c: number }[];
-  return Object.fromEntries(rows.map((r) => [r.connector, r.c]));
-}
-
-/** Nombre total d'événements (vues « Tout » et compteurs de la sidebar). */
-export function countEvents(userId?: string): number {
-  const row = userId
-    ? db.prepare('SELECT COUNT(*) as c FROM events WHERE user_id = ? OR user_id IS NULL').get(userId)
-    : db.prepare('SELECT COUNT(*) as c FROM events').get();
-  return (row as { c: number }).c;
-}
-
-export function markAllRead(userId?: string): number {
-  const now = new Date().toISOString();
-  const stmt = userId
-    ? db.prepare('UPDATE events SET read_at = ? WHERE read_at IS NULL AND (user_id = ? OR user_id IS NULL)')
-    : db.prepare('UPDATE events SET read_at = ? WHERE read_at IS NULL');
-  return (userId ? stmt.run(now, userId) : stmt.run(now)).changes;
-}
 
 
 export interface EventForReply {
@@ -227,16 +208,16 @@ export interface EventContent {
 }
 
 /** Contenu d'un événement (pour l'IA : résumé/brouillon) avec contrôle d'accès. */
-export function getEventContent(id: string, userId?: string): EventContent | undefined {
-  const row = (userId
-    ? db.prepare(`
-        SELECT id, connector_id as connector, title, body, author_json, occurred_at as occurredAt, user_id as userId
+export async function getEventContent(id: string, userId?: string): Promise<EventContent | undefined> {
+  const row = userId
+    ? await get<any>(`
+        SELECT id, connector_id as connector, title, body, author_json, occurred_at as "occurredAt"
         FROM events WHERE id = ? AND (user_id = ? OR user_id IS NULL)
-      `).get(id, userId)
-    : db.prepare(`
-        SELECT id, connector_id as connector, title, body, author_json, occurred_at as occurredAt
+      `, [id, userId])
+    : await get<any>(`
+        SELECT id, connector_id as connector, title, body, author_json, occurred_at as "occurredAt"
         FROM events WHERE id = ?
-      `).get(id)) as any;
+      `, [id]);
   if (!row) return undefined;
   let author: { id?: string; name: string } | undefined;
   try { author = row.author_json ? JSON.parse(row.author_json) : undefined; } catch { author = undefined; }
@@ -244,23 +225,24 @@ export function getEventContent(id: string, userId?: string): EventContent | und
 }
 
 /** Récupère un événement avec les champs nécessaires pour y répondre. */
-export function getEventForReply(id: string, userId?: string): EventForReply | undefined {
-  const row = (userId
-    ? db.prepare(`
-        SELECT id, account_id as accountId, connector_id as connector, connection_id as connectionId,
-               external_id as externalId, title, author_json, user_id as userId
+export async function getEventForReply(id: string, userId?: string): Promise<EventForReply | undefined> {
+  const row = userId
+    ? await get<any>(`
+        SELECT id, account_id as "accountId", connector_id as connector, connection_id as "connectionId",
+               external_id as "externalId", title, author_json, user_id as "userId"
         FROM events WHERE id = ? AND (user_id = ? OR user_id IS NULL)
-      `).get(id, userId)
-    : db.prepare(`
-        SELECT id, account_id as accountId, connector_id as connector, connection_id as connectionId,
-               external_id as externalId, title, author_json, user_id as userId
+      `, [id, userId])
+    : await get<any>(`
+        SELECT id, account_id as "accountId", connector_id as connector, connection_id as "connectionId",
+               external_id as "externalId", title, author_json, user_id as "userId"
         FROM events WHERE id = ?
-      `).get(id)) as any;
+      `, [id]);
   if (!row) return undefined;
   // Les métadonnées des PJ sont dans la table event_attachments (pas dans events).
-  const attRows = db.prepare(
-    'SELECT filename, content_type, size, meta_json FROM event_attachments WHERE event_id = ? ORDER BY rowid'
-  ).all(id) as { filename: string; content_type: string | null; size: number | null; meta_json: string | null }[];
+  const attRows = await all<any>(
+    'SELECT filename, content_type, size, meta_json FROM event_attachments WHERE event_id = ? ORDER BY id',
+    [id],
+  );
   return {
     id: row.id,
     accountId: row.accountId,

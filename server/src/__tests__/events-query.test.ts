@@ -1,20 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { db } from '../db/client.js';
+import { all, run } from '../db/client.js';
 import { addEventRow, countUnread, listEvents, markAllRead } from '../db/repos/events.repo.js';
 
 const userId = `test-${randomUUID()}`;
 const accountId = `acc-${userId}`;
 
-beforeAll(() => {
-  db.prepare('INSERT INTO users (id, email, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
-    .run(userId, `${userId}@test.local`, 'x', new Date().toISOString(), new Date().toISOString());
-  db.prepare('INSERT INTO accounts (id, user_id, name, created_at) VALUES (?, ?, ?, ?)')
-    .run(accountId, userId, 'test', new Date().toISOString());
+beforeAll(async () => {
+  const now = new Date().toISOString();
+  await run('INSERT INTO users (id, email, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?)', [userId, `${userId}@test.local`, 'x', now, now]);
+  await run('INSERT INTO accounts (id, user_id, name, created_at) VALUES (?, ?, ?, ?)', [accountId, userId, 'test', now]);
 });
 
-function add(over: Record<string, unknown>) {
-  addEventRow({
+async function add(over: Record<string, unknown>) {
+  await addEventRow({
     id: randomUUID(),
     connector: 'webhook',
     accountId,
@@ -27,41 +26,41 @@ function add(over: Record<string, unknown>) {
   } as any);
 }
 
-afterEach(() => {
-  db.prepare('DELETE FROM events WHERE user_id = ?').run(userId);
+afterEach(async () => {
+  await run('DELETE FROM events WHERE user_id = ?', [userId]);
 });
 
-afterAll(() => {
-  db.prepare('DELETE FROM accounts WHERE id = ?').run(accountId);
-  db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+afterAll(async () => {
+  await run('DELETE FROM accounts WHERE id = ?', [accountId]);
+  await run('DELETE FROM users WHERE id = ?', [userId]);
 });
 
 describe('requêtes du fil', () => {
-  it('recherche dans le titre, le corps et l’auteur', () => {
-    add({ title: 'Rapport mensuel', body: 'chiffres', receivedAt: '2026-01-01T10:00:00.000Z' });
-    add({ title: 'Autre', body: 'contient alpha', receivedAt: '2026-01-01T11:00:00.000Z' });
-    add({ title: 'Message', body: 'rien', author: { name: 'Alice' }, receivedAt: '2026-01-01T12:00:00.000Z' });
+  it('recherche dans le titre, le corps et l’auteur', async () => {
+    await add({ title: 'Rapport mensuel', body: 'chiffres', receivedAt: '2026-01-01T10:00:00.000Z' });
+    await add({ title: 'Autre', body: 'contient alpha', receivedAt: '2026-01-01T11:00:00.000Z' });
+    await add({ title: 'Message', body: 'rien', author: { name: 'Alice' }, receivedAt: '2026-01-01T12:00:00.000Z' });
 
-    expect(listEvents(10, userId, { search: 'rapport' })).toHaveLength(1);
-    expect(listEvents(10, userId, { search: 'alpha' })).toHaveLength(1);
-    expect(listEvents(10, userId, { search: 'alice' })).toHaveLength(1);
+    expect(await listEvents(10, userId, { search: 'rapport' })).toHaveLength(1);
+    expect(await listEvents(10, userId, { search: 'alpha' })).toHaveLength(1);
+    expect(await listEvents(10, userId, { search: 'alice' })).toHaveLength(1);
   });
 
-  it('pagine avec le curseur before', () => {
-    add({ body: 'un', receivedAt: '2026-01-01T10:00:00.000Z' });
-    add({ body: 'deux', receivedAt: '2026-01-01T11:00:00.000Z' });
-    add({ body: 'trois', receivedAt: '2026-01-01T12:00:00.000Z' });
+  it('pagine avec le curseur before', async () => {
+    await add({ body: 'un', receivedAt: '2026-01-01T10:00:00.000Z' });
+    await add({ body: 'deux', receivedAt: '2026-01-01T11:00:00.000Z' });
+    await add({ body: 'trois', receivedAt: '2026-01-01T12:00:00.000Z' });
 
-    const page = listEvents(10, userId, { before: '2026-01-01T11:30:00.000Z' });
+    const page = await listEvents(10, userId, { before: '2026-01-01T11:30:00.000Z' });
     expect(page.map((e) => e.body)).toEqual(['deux', 'un']);
   });
 
-  it('compte et marque tous les non-lus', () => {
-    add({ body: 'a', receivedAt: '2026-01-01T10:00:00.000Z' });
-    add({ body: 'b', receivedAt: '2026-01-01T11:00:00.000Z' });
+  it('compte et marque tous les non-lus', async () => {
+    await add({ body: 'a', receivedAt: '2026-01-01T10:00:00.000Z' });
+    await add({ body: 'b', receivedAt: '2026-01-01T11:00:00.000Z' });
 
-    expect(countUnread(userId)).toBe(2);
-    expect(markAllRead(userId)).toBe(2);
-    expect(countUnread(userId)).toBe(0);
+    expect(await countUnread(userId)).toBe(2);
+    expect(await markAllRead(userId)).toBe(2);
+    expect(await countUnread(userId)).toBe(0);
   });
 });

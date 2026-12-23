@@ -23,29 +23,29 @@ let timer: ReturnType<typeof setInterval> | null = null;
 
 /** Retente les réponses en attente/échouées. Renvoie le nombre de succès. */
 export async function retryPendingOutbound(): Promise<number> {
-  const rows = listRetryableOutbound(20);
+  const rows = await listRetryableOutbound(20);
   let delivered = 0;
 
   for (const row of rows) {
     try {
       if (!row.eventId) {
-        markOutboundFailed(row.id, 'retry impossible : événement manquant');
-        exhaustOutboundAttempts(row.id);
+        await markOutboundFailed(row.id, 'retry impossible : événement manquant');
+        await exhaustOutboundAttempts(row.id);
         continue;
       }
-      const event = getEventForReply(row.eventId);
+      const event = await getEventForReply(row.eventId);
       if (!event) {
-        markOutboundFailed(row.id, 'retry impossible : événement supprimé');
-        exhaustOutboundAttempts(row.id);
+        await markOutboundFailed(row.id, 'retry impossible : événement supprimé');
+        await exhaustOutboundAttempts(row.id);
         continue;
       }
       const connection = row.connectionId
-        ? getConnection(row.connectionId, event.accountId)
-        : findActiveConnection(event.accountId, event.connector);
+        ? await getConnection(row.connectionId, event.accountId)
+        : await findActiveConnection(event.accountId, event.connector);
       if (!connection) {
         // Définitif : la connexion a été supprimée, retenter ne sert à rien.
-        markOutboundFailed(row.id, 'retry impossible : connexion source supprimée');
-        exhaustOutboundAttempts(row.id);
+        await markOutboundFailed(row.id, 'retry impossible : connexion source supprimée');
+        await exhaustOutboundAttempts(row.id);
         continue;
       }
       if (!connection.active) {
@@ -55,8 +55,8 @@ export async function retryPendingOutbound(): Promise<number> {
 
       const connector = registry.get(event.connector);
       if (!connector?.reply) {
-        markOutboundFailed(row.id, 'retry impossible : connecteur sans support de réponse');
-        exhaustOutboundAttempts(row.id);
+        await markOutboundFailed(row.id, 'retry impossible : connecteur sans support de réponse');
+        await exhaustOutboundAttempts(row.id);
         continue;
       }
 
@@ -66,12 +66,12 @@ export async function retryPendingOutbound(): Promise<number> {
       try {
         tokens = await freshConnectionTokens(connection);
       } catch {
-        markOutboundFailed(row.id, 'retry impossible : tokens illisibles (clé de chiffrement ?)');
-        exhaustOutboundAttempts(row.id);
+        await markOutboundFailed(row.id, 'retry impossible : tokens illisibles (clé de chiffrement ?)');
+        await exhaustOutboundAttempts(row.id);
         continue;
       }
 
-      bumpOutboundAttempts(row.id);
+      await bumpOutboundAttempts(row.id);
       const result = await connector.reply({
         accountId: event.accountId,
         config,
@@ -82,13 +82,13 @@ export async function retryPendingOutbound(): Promise<number> {
         inReplyTo: event.externalId,
         references: event.externalId ? [event.externalId] : undefined,
       });
-      markOutboundSent(row.id, result.messageId);
+      await markOutboundSent(row.id, result.messageId);
       delivered++;
       console.log(`Retry outbound ${row.id} : envoyé (tentative ${row.attempts + 1})`);
     } catch (err: any) {
       const message = err?.message || String(err);
       // attempts a déjà été incrémenté avant l'envoi : si on est au max, échec final.
-      markOutboundFailed(row.id, `retry (tentative ${row.attempts + 1}/${MAX_ATTEMPTS}) : ${message}`);
+      await markOutboundFailed(row.id, `retry (tentative ${row.attempts + 1}/${MAX_ATTEMPTS}) : ${message}`);
     }
   }
 

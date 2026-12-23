@@ -60,6 +60,6 @@ export async function freshConnectionTokens(
     expiresAt: Date.now() + Math.max(60, Number(fresh.expires_in) || 3600) * 1000,
   };
   if (fresh.refresh_token) next.refreshToken = fresh.refresh_token;
-  setConnectionTokens(row.id, row.account_id, encryptToken(JSON.stringify(next)));
+  await setConnectionTokens(row.id, row.account_id, encryptToken(JSON.stringify(next)));
   return next;
 }

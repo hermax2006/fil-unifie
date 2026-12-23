@@ -1,10 +1,11 @@
-import { db } from './client.js';
+import { dbDriver, rawSqlite, transaction } from './client.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hashPathToken } from '../webhooks/path-token.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+let db: ReturnType<typeof rawSqlite>;
 
 function getVersion(): number {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY);`);
@@ -16,7 +17,18 @@ function setVersion(v: number) {
   db.prepare('INSERT OR REPLACE INTO schema_version (version) VALUES (?)').run(v);
 }
 
-export function migrate() {
+export async function migrate() {
+  if (dbDriver === 'postgres') {
+    const pgSchema = fs.readFileSync(path.join(__dirname, 'schema-pg.sql'), 'utf8');
+    // Verrou consultatif : plusieurs instances (ou workers de test) peuvent
+    // démarrer en même temps sans se marcher dessus pendant CREATE TABLE.
+    await transaction(async (tx) => {
+      await tx.exec("SELECT pg_advisory_xact_lock(hashtext('fil_unifie_schema'))");
+      await tx.exec(pgSchema);
+    });
+    return;
+  }
+  db = rawSqlite();
   let current = getVersion();
 
   if (current < 1) {

@@ -18,6 +18,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 # tsc ne copie pas les fichiers non-TS : le SQL de migration vit à côté du code compilé.
 COPY --from=build /app/src/db/schema.sql ./dist/db/schema.sql
+COPY --from=build /app/src/db/schema-pg.sql ./dist/db/schema-pg.sql
 # La base SQLite vit dans /app/data (volume docker en prod).
 RUN mkdir -p /app/data
 EXPOSE 4000

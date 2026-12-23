@@ -10,8 +10,8 @@ export async function processEvent(input: NewEvent, userId?: string | null): Pro
     id: randomUUID(),
     receivedAt: new Date().toISOString(),
   };
-  addEvent(event, userId ?? null);
-  broadcast(event);
+  await addEvent(event, userId ?? null);
+  await broadcast(event);
 }
 
 /*
