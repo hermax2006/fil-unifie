@@ -64,6 +64,7 @@ connectionsRouter.post('/webhook/generate', isProd ? requireAuth : attachUser, v
   const secret = generateWebhookSecret();
   const encrypted = encryptWebhookSecret(secret);
   const result = await createEndpoint(accountId, connectorId, encrypted);
+  await logAudit({ userId: req.userId, accountId, action: 'webhook_endpoint_created', ip: req.ip, meta: { endpointId: result.id, connectorId } });
   const url = `${req.protocol}://${req.get('host')}/webhooks/w/${result.pathToken}`;
   return res.json({
     ok: true,
@@ -81,6 +82,7 @@ connectionsRouter.post('/webhook/endpoints/:id/revoke', isProd ? requireAuth : a
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const ok = await revokeEndpoint(id, accountId);
   if (!ok) return res.status(404).json({ error: 'endpoint introuvable' });
+  await logAudit({ userId: req.userId, accountId, action: 'webhook_endpoint_revoked', ip: req.ip, meta: { endpointId: id } });
   return res.json({ ok: true });
 });
 

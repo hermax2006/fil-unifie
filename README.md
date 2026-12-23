@@ -104,14 +104,26 @@ Endpoints : `GET /api/ai/available`, `POST /api/ai/summary`, `POST /api/ai/draft
 - **Mot de passe oublié** : `POST /auth/forgot-password` (réponse générique, jeton hashé 1 h, usage unique) et
   `POST /auth/reset-password` (révoque toutes les sessions). Configure `SMTP_HOST/PORT/USER/PASS/MAIL_FROM`.
   En dev sans SMTP, la réponse contient `devResetUrl` et l'UI affiche le lien.
-- **Audit** : table `audit_log` (connexions réussies/échouées, inscriptions, reset, rotations de secrets,
-  mises à jour de jetons, suppression de connexion).
+- **Audit** : table `audit_log` (connexions réussies/échouées, inscriptions, reset, création/rotation/révocation
+  d’endpoints webhook, mises à jour de jetons, suppression de connexion).
+- **Démarrage sécurisé (prod)** : le serveur refuse de démarrer si `TOKEN_ENC_KEY` est absente/invalide
+  (64 hex ou base64 de 32 octets), si `RATE_LIMIT_DISABLED=true`, ou si `QUEUE_ADMIN_USER/PASS` manque
+  avec BullMQ. Un avertissement est émis si `PUBLIC_BASE_URL` n’est pas en HTTPS.
+- **En-têtes** : `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`,
+  HSTS (requêtes HTTPS) côté serveur ; CSP + mêmes en-têtes côté nginx (police Google Fonts autorisée).
 - **Sauvegardes** : `npm run backup -w server` (rétention `BACKUP_KEEP_DAYS`, défaut 14 j).
   - SQLite : copie cohérente à chaud + `integrity_check`.
   - PostgreSQL (`DB_DRIVER=postgres` + `DATABASE_URL`) : `pg_dump --format=plain` (binaire `pg_dump`
     requis dans le PATH, ou `docker compose exec -T postgres pg_dump -U fil -d fil_unifie > backup.sql`).
   - Cron quotidien exemple :
     `15 3 * * * cd /srv/fil-unifie && BACKUP_DIR=/var/backups/fil npm run backup -w server >> /var/log/fil-backup.log 2>&1`
+  - **Restauration SQLite** : arrêter le serveur, remplacer `server/data/fil-unifie.sqlite` par le fichier sauvegardé
+    (supprimer `-wal`/`-shm`), redémarrer.
+  - **Restauration PostgreSQL** : `psql "$DATABASE_URL" -f backups/fil-unifie-….sql` (le dump est créé avec
+    `--clean --if-exists` ; le serveur peut rester arrêté pendant la restauration).
+- **Migration SQLite → PostgreSQL** : `FIL_DB_PATH=… DATABASE_URL=postgresql://… npm run migrate:sqlite-to-pg -w server`
+  (copie toutes les tables dans l’ordre des clés étrangères, `ON CONFLICT DO NOTHING` ; `--truncate` pour vider
+  la cible avant, destructif).
 
 ### Monitoring & déploiement HTTPS
 

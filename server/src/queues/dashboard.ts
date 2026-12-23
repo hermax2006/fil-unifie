@@ -3,6 +3,7 @@ import { createBullBoard } from '@bull-board/api';
 import { BullMQAdapter } from '@bull-board/api/bullMQAdapter';
 import { ExpressAdapter } from '@bull-board/express';
 import { Queue } from 'bullmq';
+import { timingSafeEqual } from 'node:crypto';
 import { config } from '../config/index.js';
 import { QUEUE_NAME, DLQ_NAME, redisConnectionOptions, requeueDeadLetters } from './index.js';
 
@@ -33,7 +34,12 @@ function adminAuth(req: Request, res: Response, next: NextFunction) {
     res.setHeader('WWW-Authenticate', 'Basic realm="Queues"');
     return res.status(401).send('Authentification requise');
   }
-  if (given.user === expectedUser && given.pass === expectedPass) return next();
+  const safeEqual = (a: string, b: string) => {
+    const ba = Buffer.from(a);
+    const bb = Buffer.from(b);
+    return ba.length === bb.length && timingSafeEqual(ba, bb);
+  };
+  if (safeEqual(given.user, expectedUser) && safeEqual(given.pass, expectedPass)) return next();
 
   res.setHeader('WWW-Authenticate', 'Basic realm="Queues"');
   return res.status(401).send('Identifiants invalides');

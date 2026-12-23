@@ -2,23 +2,35 @@ import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { config } from './config/index.js';
+import { assertSecureConfig } from './config/validate.js';
 import { apiRouter } from './routes/api.js';
 import { aiRouter } from './routes/ai.js';
 import { webhooksRouter } from './webhooks/router.js';
 import { authRouter } from './routes/auth.js';
 import { connectionsRouter } from './routes/connections.js';
 import { oauthRouter } from './routes/oauth.js';
-import { migrate } from './db/client.js';
+import { closeDb, migrate } from './db/client.js';
 import { startPoller, stopPoller } from './queues/poller.js';
 import { startQueue, stopQueue } from './queues/index.js';
 import { startOutboundRetry, stopOutboundRetry } from './outbound/retry.js';
 import { mountQueueDashboard } from './queues/dashboard.js';
 import { webhookLimiter, apiLimiter } from './middleware/rate-limit.js';
 
+assertSecureConfig();
 await migrate();
 
 const app = express();
 if (config.isProd) app.set('trust proxy', 1);
+
+// En-têtes de sécurité de base (complétés par le reverse proxy TLS).
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), geolocation=()');
+  if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  next();
+});
 
 app.use(cors({
   origin(origin, cb) {
@@ -77,6 +89,7 @@ async function shutdown() {
   stopPoller();
   stopOutboundRetry();
   await stopQueue();
+  await closeDb();
   process.exit(0);
 }
 

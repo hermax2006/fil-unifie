@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { createUser, findUserByEmail, updateUserPassword } from '../db/repos/users.repo.js';
 import { createPasswordResetToken, findValidPasswordReset, consumePasswordReset } from '../db/repos/password-reset.repo.js';
 import { logAudit, listRecentAudit, purgeAudit } from '../db/repos/audit.repo.js';
 import { createSession, deleteSessionsForUser, getSession } from '../db/repos/sessions.repo.js';
 import { randomBytes } from 'node:crypto';
+import { decryptToken, encryptToken, isValidTokenKey } from '../crypto/tokens.js';
 
 describe('Réinitialisation de mot de passe', () => {
   it('crée un jeton valide à usage unique et invalide les anciens', async () => {
@@ -43,5 +44,35 @@ describe('Journal d’audit', () => {
     const recent = await listRecentAudit(5);
     expect(recent.some((r) => r.action === 'login_failed' && r.user_id === user.id && r.meta_json?.includes('bad_password'))).toBe(true);
     expect(await purgeAudit(180)).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('Clé de chiffrement des tokens', () => {
+  const original = process.env.TOKEN_ENC_KEY;
+  const hexKey = randomBytes(32).toString('hex');
+  const b64Key = randomBytes(32).toString('base64');
+
+  afterEach(() => {
+    if (original === undefined) delete process.env.TOKEN_ENC_KEY;
+    else process.env.TOKEN_ENC_KEY = original;
+  });
+
+  it('accepte une clé hex (openssl rand -hex 32) et base64 (32 octets)', () => {
+    expect(isValidTokenKey(hexKey)).toBe(true);
+    expect(isValidTokenKey(b64Key)).toBe(true);
+    for (const key of [hexKey, b64Key]) {
+      process.env.TOKEN_ENC_KEY = key;
+      const payload = encryptToken('secret-token');
+      expect(payload).not.toContain('secret-token');
+      expect(decryptToken(payload)).toBe('secret-token');
+    }
+  });
+
+  it('refuse une clé absente ou de mauvaise taille', () => {
+    expect(isValidTokenKey(undefined)).toBe(false);
+    expect(isValidTokenKey('change_me_64_hex_chars')).toBe(false);
+    expect(isValidTokenKey('abcdef')).toBe(false);
+    process.env.TOKEN_ENC_KEY = 'court';
+    expect(() => encryptToken('x')).toThrow(/TOKEN_ENC_KEY/);
   });
 });

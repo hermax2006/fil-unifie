@@ -89,21 +89,21 @@ Objectif : que l'application ressemble à un **produit**, pas à un prototype d'
 
 ## Phase 4 — Production
 
-> **Statut : 4.1, 4.2 et 4.5 terminées ; 4.4 partiellement terminée** (reset password SMTP, audit_log, révocation des sessions, script de sauvegarde `npm run backup` SQLite/PostgreSQL avec rétention ; monitoring (`/api/health` enrichi + healthchecks Docker + logs lents/erreurs) ; reste : hébergement VPS 4.3). `server/Dockerfile` (Node 22, build TS,
+> **Statut : 4.1, 4.2, 4.4 et 4.5 terminées ; reste : hébergement VPS 4.3.** (4.4 : reset password SMTP, audit_log, révocation des sessions, sauvegardes SQLite/PostgreSQL + restauration documentée, validation fail-fast de la config prod, en-têtes de sécurité/CSP, migration de données SQLite→PostgreSQL testée ; 4.5 : `/api/health` enrichi + healthchecks Docker + logs lents/erreurs). `server/Dockerfile` (Node 22, build TS,
 > `schema.sql` copié dans dist), `client/Dockerfile` (Vite → nginx statique), `client/nginx.conf`
 > (SPA + proxy `/api`/`/auth`/`/webhooks` vers le serveur, `proxy_buffering off` pour le SSE,
 > une seule origine → plus de CORS), `docker-compose.yml` (server + redis BullMQ + web),
 > `.env.production.example`. Registre testé en local : base neuve dans le volume, register, API
 > authentifiée, SSE proxy OK. Fix `schema.sql` (`meta_json` mal placé → cassait toute base neuve).
-PostgreSQL (4.1) : driver `pg` async (SQLite par défaut, `DB_DRIVER=postgres` + `DATABASE_URL`), `schema-pg.sql` idempotent, compose avec service `postgres` + volume `postgres-data`, `pg_dump` dans le script de sauvegarde, 79 tests verts sur SQLite et PostgreSQL. Reste : 4.3 hébergement, finalisation 4.4 (Sentry/cron).
+PostgreSQL (4.1) : driver `pg` async (SQLite par défaut, `DB_DRIVER=postgres` + `DATABASE_URL`), `schema-pg.sql` idempotent, compose avec service `postgres` + volume `postgres-data`, `pg_dump` dans le script de sauvegarde, 81 tests verts sur SQLite et PostgreSQL, script `migrate:sqlite-to-pg` testé sur les données live. Reste : 4.3 hébergement.
 
 | Tâche | Détails |
 |---|---|
 | **4.1 PostgreSQL** | ✅ Terminé. `pg` async (`all/get/run/exec/transaction`), SQLite conservé par défaut, `DB_DRIVER=postgres` + `DATABASE_URL`, `schema-pg.sql` (verrou advisory), compose `postgres` + healthcheck, backup `pg_dump`, tests validés sur les deux moteurs. |
 | **4.2 Docker** | ✅ Terminé. Dockerfiles server (Node 22) + client (Vite → nginx, proxy API/SSE), compose server+postgres+redis+web, volumes Postgres/SQLite, `.env.production.example`. |
 | **4.3 Hébergement** | VPS + HTTPS (Caddy ou nginx + certbot), domaine, systemd ou compose en `restart: always`. |
-| **4.4 Sécurité prod** | Reset password (email), `audit_log` (connexions, rotations), rotation sessions, sauvegardes DB (cron `sqlite3 .backup` ou `pg_dump`). |
-| **4.5 Monitoring** | Sentry (client + server) ou logs agrégés, uptime monitor. |
+| **4.4 Sécurité prod** | ✅ Terminé. Reset password (email), `audit_log`, rotation sessions, sauvegardes DB (`npm run backup` SQLite/`pg_dump` + rétention) et restauration documentée, fail-fast config prod (`TOKEN_ENC_KEY` hex/base64, rate limit, admin queues), en-têtes sécurité/CSP, migration SQLite→PostgreSQL. |
+| **4.5 Monitoring** | ✅ Base terminée (`/api/health`, healthchecks Docker, logs lents/5xx, doc uptime/Caddy). Sentry optionnel. |
 
 **Critère de validation :** l'app tourne sur un domaine HTTPS, un redémarrage machine la remet d'aplomb, sauvegarde DB quotidienne vérifiée.
 

@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "backup": "node scripts/backup-db.mjs"
+    "backup": "node scripts/backup-db.mjs",
+    "migrate:sqlite-to-pg": "node scripts/migrate-sqlite-to-pg.mjs"
   },
   "dependencies": {
     "@bull-board/api": "^9.12.0",

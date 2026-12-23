@@ -1,12 +1,36 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
+/**
+ * Décode TOKEN_ENC_KEY : 64 caractères hexadécimaux (openssl rand -hex 32)
+ * ou base64 correspondant à 32 octets (openssl rand -base64 32).
+ */
+export function parseTokenKey(raw: string | undefined): Buffer {
+  const value = raw?.trim();
+  if (!value) throw new Error('TOKEN_ENC_KEY manquante (64 hex ou base64 de 32 octets).');
+  let buf: Buffer;
+  if (/^[0-9a-fA-F]{64}$/.test(value)) {
+    buf = Buffer.from(value, 'hex');
+  } else {
+    buf = Buffer.from(value, 'base64');
+  }
+  if (buf.length !== 32) {
+    throw new Error('TOKEN_ENC_KEY invalide : 32 octets attendus (64 caractères hex ou base64).');
+  }
+  return buf;
+}
+
+export function isValidTokenKey(raw: string | undefined): boolean {
+  try {
+    parseTokenKey(raw);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Chiffrement AES-256-GCM des tokens OAuth avant stockage. */
 function key(): Buffer {
-  const raw = process.env.TOKEN_ENC_KEY;
-  if (!raw) throw new Error('TOKEN_ENC_KEY manquante (32 octets en base64).');
-  const k = Buffer.from(raw, 'base64');
-  if (k.length !== 32) throw new Error('TOKEN_ENC_KEY doit faire 32 octets.');
-  return k;
+  return parseTokenKey(process.env.TOKEN_ENC_KEY);
 }
 
 /** Retourne base64( iv[12] | tag[16] | texte chiffré ). */
