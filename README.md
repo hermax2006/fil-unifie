@@ -99,6 +99,32 @@ Endpoints : `GET /api/ai/available`, `POST /api/ai/summary`, `POST /api/ai/draft
 - Fil temps réel (SSE), catalogue d'apps, réponses depuis le fil, pièces jointes, comptes multi-utilisateurs.
 - Vérification de signature sur tous les webhooks ; en production, les secrets sont obligatoires (voir `.env.example`).
 
+## Déploiement production (VPS + HTTPS)
+
+Prérequis : un VPS avec Docker + le plugin Compose, un domaine pointant sur son IP (A/AAAA).
+
+```bash
+git clone https://github.com/hermax2006/fil-unifie.git /srv/fil-unifie && cd /srv/fil-unifie
+cp .env.production.example .env.production
+# Éditer .env.production : TOKEN_ENC_KEY, POSTGRES_PASSWORD, QUEUE_ADMIN_USER/PASS,
+# PUBLIC_BASE_URL=https://ton-domaine.tld, OAuth/SMTP/IA selon besoin.
+docker compose --env-file .env.production up -d --build
+```
+
+1. **Caddy (TLS automatique)** : copier `deploy/Caddyfile.example` vers
+   `/etc/caddy/Caddyfile` (remplacer le domaine et l'email), puis `systemctl reload caddy`.
+   Caddy termine HTTPS et proxifie vers le port `WEB_PORT` (8080 par défaut).
+2. **Migration des données SQLite existantes** (optionnel, avant la mise en service Postgres) :
+   copier la sauvegarde `.sqlite` dans le volume (`docker compose --env-file .env.production cp backup.sqlite server:/app/data/fil-unifie.sqlite`),
+   puis `docker compose --env-file .env.production exec server npm run migrate:sqlite-to-pg -w server`
+   (ou depuis le dépôt avec `FIL_DB_PATH=… DATABASE_URL=… npm run migrate:sqlite-to-pg -w server`).
+3. **Sauvegarde quotidienne** : cron sur le VPS (rétention 14 j) —
+   - SQLite : `15 3 * * * cd /srv/fil-unifie && BACKUP_DIR=/var/backups/fil docker compose --env-file .env.production exec -T server npm run backup -w server >> /var/log/fil-backup.log 2>&1`
+   - PostgreSQL : `15 3 * * * cd /srv/fil-unifie && docker compose --env-file .env.production exec -T postgres pg_dump -U fil -d fil_unifie > /var/backups/fil/fil-$(date +\%F).sql && find /var/backups/fil -name 'fil-*.sql' -mtime +14 -delete`
+4. **Mise à jour** : `git pull && docker compose --env-file .env.production up -d --build`.
+5. **Validation** : `https://ton-domaine.tld/api/health` renvoie `{"ok":true,"db":"ok",…}`,
+   l’inscription/connexion fonctionne, le fil SSE se met à jour sans rechargement.
+
 ## Sécurité & sauvegardes (prod)
 
 - **Mot de passe oublié** : `POST /auth/forgot-password` (réponse générique, jeton hashé 1 h, usage unique) et

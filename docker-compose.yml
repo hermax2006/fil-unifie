@@ -48,6 +48,12 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
       MAIL_FROM: ${MAIL_FROM:-Fil unifié <no-reply@localhost>}
+      # Admin du dashboard BullMQ (/admin/queues) : identifiants obligatoires en prod.
+      QUEUE_ADMIN_USER: ${QUEUE_ADMIN_USER}
+      QUEUE_ADMIN_PASS: ${QUEUE_ADMIN_PASS}
+      # Secrets webhooks legacy (optionnels, préférer les endpoints par path_token).
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+      TELEGRAM_SECRET: ${TELEGRAM_SECRET:-}
       APP_VERSION: ${APP_VERSION:-0.1.0}
     volumes:
       - server-data:/app/data

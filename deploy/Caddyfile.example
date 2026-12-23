@@ -1,0 +1,13 @@
+# Reverse proxy HTTPS automatique (Let's Encrypt) devant docker compose (WEB_PORT=8080).
+# Remplace ton-domaine.tld et adapte l'email ACME si besoin.
+{
+	email admin@ton-domaine.tld
+}
+
+ton-domaine.tld, www.ton-domaine.tld {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080 {
+		# SSE : ne pas bufferiser le flux temps réel.
+		flush_interval -1
+	}
+}
