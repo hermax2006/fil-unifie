@@ -37,13 +37,12 @@ function fmtDate(iso: string) {
 
 type OutboundRow = {
   id: string;
-  to?: string;
+  to?: string[];
   subject?: string;
-  body?: string;
   status: 'pending' | 'sent' | 'failed';
   error?: string | null;
-  created_at: string;
-  sent_at?: string | null;
+  createdAt: string;
+  sentAt?: string | null;
 };
 
 const STATUS_LABEL: Record<OutboundRow['status'], string> = {
@@ -318,10 +317,10 @@ export function EventPanel({ event, onMarkRead, onArchive, onReplySent, onClose 
               <li key={o.id} className="outbound-item">
                 <div className="outbound-head">
                   <span className={`outbound-status ${o.status}`}>{STATUS_LABEL[o.status]}</span>
-                  <span className="outbound-date">{fmtDate(o.created_at)}</span>
+                  <span className="outbound-date">{fmtDate(o.createdAt)}</span>
                 </div>
                 <div className="outbound-meta">
-                  À : {o.to || '(destinataire inconnu)'}
+                  À : {o.to?.length ? o.to.join(', ') : '(destinataire inconnu)'}
                   {o.subject ? ` — Objet : ${o.subject}` : ''}
                 </div>
                 {o.error && <div className="error small">{o.error}</div>}
