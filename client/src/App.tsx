@@ -17,6 +17,8 @@ const EMPTY_COUNTS: FeedCounts = { total: 0, unread: 0, byConnector: {} };
 export function App() {
   const [tab, setTab] = useState<Tab>('feed');
   const [user, setUser] = useState<User>(null);
+  const [authLoaded, setAuthLoaded] = useState(false);
+  const [oauthAvailable, setOauthAvailable] = useState({ google: false, microsoft: false, slack: false });
   const [onboarding, setOnboarding] = useState<'loading' | 'show' | 'hide'>('loading');
   const [settingsConnector, setSettingsConnector] = useState<string | null>(null);
   const [failedConnectors, setFailedConnectors] = useState<string[]>([]);
@@ -72,16 +74,35 @@ export function App() {
   async function refreshUser() {
     try {
       const res = await fetch('/auth/me', { credentials: 'include' });
-      if (!res.ok) return setUser(null);
+      if (!res.ok) {
+        setUser(null);
+        setTab('feed');
+        setView('all');
+        setAppFilter('');
+        setSelectedId(null);
+        return;
+      }
       const data = await readJson(res);
       setUser(data.user);
     } catch {
       setUser(null);
+    } finally {
+      setAuthLoaded(true);
     }
   }
 
   useEffect(() => {
     refreshUser();
+    const availability = (path: string) =>
+      fetch(path)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => !!data?.available)
+        .catch(() => false);
+    Promise.all([
+      availability('/auth/google/available'),
+      availability('/auth/microsoft/available'),
+      availability('/auth/slack/available'),
+    ]).then(([google, microsoft, slack]) => setOauthAvailable({ google, microsoft, slack }));
   }, []);
 
   // Apps connectées : rechargées au retour sur un onglet et toutes les 15 s pour
@@ -146,10 +167,26 @@ export function App() {
     .reduce((n, [, c]) => n + c, 0);
   const initial = user?.email?.charAt(0).toUpperCase() ?? '?';
 
-  /** Brancher depuis le catalogue : Mail → onboarding ; les autres → réglages. */
-  function connectApp(app: { id: string; connector: string }) {
+  /** Brancher depuis le catalogue : OAuth direct si dispo, sinon assistant/réglages. */
+  function connectApp(app: { id: string; connector: string; name?: string }) {
     if (app.connector === 'imap') {
+      if (app.id === 'gmail' && oauthAvailable.google) {
+        window.location.href = '/auth/google/start';
+        return;
+      }
+      if (app.id === 'outlook' && oauthAvailable.microsoft) {
+        window.location.href = '/auth/microsoft/start';
+        return;
+      }
       setOnboarding('show');
+      return;
+    }
+    if (app.connector === 'gcal' && oauthAvailable.google) {
+      window.location.href = '/auth/google/calendar/start';
+      return;
+    }
+    if (app.connector === 'slack' && oauthAvailable.slack) {
+      window.location.href = '/auth/slack/start';
       return;
     }
     setSettingsConnector(app.connector);
@@ -187,6 +224,22 @@ export function App() {
       </button>
     </nav>
   );
+
+  if (!authLoaded) {
+    return <div className="auth-screen"><p className="hint">Chargement…</p></div>;
+  }
+
+  if (!user) {
+    return (
+      <div className="auth-screen">
+        <div className="auth-card">
+          <h1 className="auth-brand">Fil unifié</h1>
+          <p className="auth-tagline">Toutes tes applications dans un seul fil.</p>
+          <AuthPanel user={null} onChange={refreshUser} />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="app-shell">
@@ -277,6 +330,11 @@ export function App() {
                     <button onClick={() => { setTab('catalog'); setAvatarOpen(false); }}>Ajouter une app</button>
                     <button onClick={() => { setTab('settings'); setAvatarOpen(false); }}>Réglages</button>
                     <ThemeToggle />
+                    <button onClick={async () => {
+                      await fetch('/auth/logout', { method: 'POST', credentials: 'include' });
+                      setAvatarOpen(false);
+                      await refreshUser();
+                    }}>Se déconnecter</button>
                   </div>
                 )}
               </div>

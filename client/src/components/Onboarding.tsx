@@ -35,7 +35,7 @@ export function Onboarding({ user, onClose, onFinish }: {
   const [smtpSecure, setSmtpSecure] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [oauth, setOauth] = useState({ google: false, microsoft: false });
+  const [oauth, setOauth] = useState({ google: false, microsoft: false, slack: false });
 
   // Les boutons OAuth n'apparaissent que si le serveur a les identifiants.
   useEffect(() => {
@@ -44,8 +44,11 @@ export function Onboarding({ user, onClose, onFinish }: {
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => !!data?.available)
         .catch(() => false);
-    Promise.all([availability('/auth/google/available'), availability('/auth/microsoft/available')])
-      .then(([google, microsoft]) => setOauth({ google, microsoft }));
+    Promise.all([
+      availability('/auth/google/available'),
+      availability('/auth/microsoft/available'),
+      availability('/auth/slack/available'),
+    ]).then(([google, microsoft, slack]) => setOauth({ google, microsoft, slack }));
   }, []);
 
   async function createMailbox() {
@@ -105,23 +108,42 @@ export function Onboarding({ user, onClose, onFinish }: {
           <>
             <h2 className="detail-title">Bienvenue dans Fil unifié 🎉</h2>
             <p className="info">
-              Agrège tes messages de toutes tes applications dans un seul fil. Commence par
-              connecter une application :
+              Connecte tes comptes en un clic : tes messages et rendez-vous arrivent dans un seul fil.
             </p>
+            {(oauth.google || oauth.microsoft || oauth.slack) && (
+              <div className="oauth-cta onboarding-oauth">
+                {oauth.google && (
+                  <button className="btn primary" onClick={() => { window.location.href = '/auth/google/start'; }}>
+                    Se connecter avec Google
+                  </button>
+                )}
+                {oauth.microsoft && (
+                  <button className="btn primary" onClick={() => { window.location.href = '/auth/microsoft/start'; }}>
+                    Se connecter avec Microsoft
+                  </button>
+                )}
+                {oauth.slack && (
+                  <button className="btn" onClick={() => { window.location.href = '/auth/slack/start'; }}>
+                    Ajouter à Slack
+                  </button>
+                )}
+                <span className="hint">Aucun mot de passe à créer, le reste est automatique.</span>
+              </div>
+            )}
             <div className="onboarding-options">
               <button className="option-card" onClick={() => setStep('mail')}>
                 <span className="option-icon">✉️</span>
-                <span className="option-title">Une boîte mail</span>
-                <span className="option-desc">Gmail, Outlook, ou n'importe quel serveur IMAP — tes emails arrivent dans le fil.</span>
+                <span className="option-title">{oauth.google || oauth.microsoft ? 'Une autre boîte mail' : 'Une boîte mail'}</span>
+                <span className="option-desc">Autre fournisseur ou adresse manuelle (mot de passe d'application).</span>
               </button>
               <button className="option-card" onClick={() => onFinish('connections')}>
                 <span className="option-icon">🔗</span>
                 <span className="option-title">Une autre app</span>
-                <span className="option-desc">Webhook, RSS, Telegram… configure depuis l'onglet Connexions.</span>
+                <span className="option-desc">RSS, Telegram, webhook… dans les options avancées.</span>
               </button>
             </div>
             <p className="hint">
-              Tu pourras ajouter d'autres applications plus tard, dans l'onglet « Connexions ».
+              Tu pourras ajouter d'autres applications plus tard dans « Réglages ».
             </p>
           </>
         )}
@@ -129,21 +151,6 @@ export function Onboarding({ user, onClose, onFinish }: {
         {step === 'mail' && (
           <>
             <h2 className="detail-title">Ajouter une boîte mail</h2>
-            {(oauth.google || oauth.microsoft) && (
-              <div className="oauth-cta">
-                {oauth.google && (
-                  <button className="btn primary" onClick={() => { window.location.href = '/auth/google/start'; }}>
-                    Se connecter avec Google
-                  </button>
-                )}
-                {oauth.microsoft && (
-                  <button className="btn" onClick={() => { window.location.href = '/auth/microsoft/start'; }}>
-                    Se connecter avec Microsoft
-                  </button>
-                )}
-                <span className="hint">Recommandé : aucun mot de passe à créer.</span>
-              </div>
-            )}
             <div className="form">
               <label>
                 Fournisseur
@@ -220,7 +227,7 @@ export function Onboarding({ user, onClose, onFinish }: {
                   </li>
                   <li>Colle-le ci-dessus. Les espaces sont retirés automatiquement.</li>
                 </ol>
-                <p className="hint">La connexion en 1 clic avec Google arrivera ensuite (OAuth).</p>
+                <p className="hint">Astuce : si Google est configuré sur ce serveur, utilise le bouton Google de l'écran d'accueil.</p>
               </div>
             )}
 

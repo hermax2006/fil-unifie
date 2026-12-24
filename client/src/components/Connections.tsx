@@ -7,7 +7,7 @@ type ConnectorConnection = {
   id: string;
   connectorId: string;
   active: boolean;
-  config: { url?: string; host?: string; smtpHost?: string } | null;
+  config: { url?: string; host?: string; smtpHost?: string; user?: string } | null;
   hasTokens: boolean;
   updatedAt: string;
   lastPolledAt?: string | null;
@@ -29,6 +29,20 @@ type MailProvider = 'gmail' | 'outlook' | 'other';
  * - Liste + révocation des endpoints existants
  */
 const SELECTABLE_CONNECTORS = new Set(['imap', 'telegram', 'rss', 'slack', 'webhook']);
+
+/** Nom lisible d'une connexion dans la liste principale. */
+function connectionLabel(c: ConnectorConnection): string {
+  if (c.connectorId === 'imap') {
+    if (/gmail/i.test(c.config?.host ?? '')) return 'Gmail';
+    if (/outlook|office365/i.test(c.config?.host ?? '')) return 'Outlook';
+    return 'Messagerie';
+  }
+  if (c.connectorId === 'gcal') return 'Google Agenda';
+  if (c.connectorId === 'rss') return 'RSS';
+  if (c.connectorId === 'telegram') return 'Telegram';
+  if (c.connectorId === 'slack') return 'Slack';
+  return 'Webhook';
+}
 
 export function Connections({ user, initialConnector }: { user?: User; initialConnector?: string | null }) {
   const [accountId, setAccountId] = useState('mon-compte');
@@ -62,6 +76,8 @@ export function Connections({ user, initialConnector }: { user?: User; initialCo
   const [oauthProviders, setOauthProviders] = useState({ google: false, microsoft: false, slack: false });
   const [slackEndpoint, setSlackEndpoint] = useState<{ url: string; secret: string } | null>(null);
   const [slackLoading, setSlackLoading] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [oauthLoaded, setOauthLoaded] = useState(false);
 
   async function loadDeliveries(endpointId: string) {
     setDeliveries((prev) => ({ ...prev, [endpointId]: 'loading' }));
@@ -95,6 +111,7 @@ export function Connections({ user, initialConnector }: { user?: User; initialCo
   useEffect(() => {
     if (initialConnector && SELECTABLE_CONNECTORS.has(initialConnector)) {
       setConnConnectorId(initialConnector);
+      if (['telegram', 'rss', 'webhook'].includes(initialConnector)) setAdvancedOpen(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialConnector]);
@@ -111,7 +128,11 @@ export function Connections({ user, initialConnector }: { user?: User; initialCo
       availability('/auth/google/available'),
       availability('/auth/microsoft/available'),
       availability('/auth/slack/available'),
-    ]).then(([google, microsoft, slack]) => setOauthProviders({ google, microsoft, slack }));
+    ]).then(([google, microsoft, slack]) => {
+      setOauthProviders({ google, microsoft, slack });
+      setOauthLoaded(true);
+      if (initialConnector === 'slack' && !slack) setAdvancedOpen(true);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.accountId]);
 
@@ -378,15 +399,101 @@ export function Connections({ user, initialConnector }: { user?: User; initialCo
     }
   }
 
+  const gmailConnected = connections.some((c) => c.connectorId === 'imap' && /gmail/i.test(c.config?.host ?? ''));
+  const outlookConnected = connections.some((c) => c.connectorId === 'imap' && /outlook|office365/i.test(c.config?.host ?? ''));
+  const gcalConnected = connections.some((c) => c.connectorId === 'gcal');
+  const slackConnected = connections.some((c) => c.connectorId === 'slack');
+  const hasOAuth = oauthProviders.google || oauthProviders.microsoft || oauthProviders.slack;
+
+  const reconnectImap = (c: ConnectorConnection) => {
+    if (oauthProviders.google && c.config?.host === 'imap.gmail.com') window.location.href = '/auth/google/start';
+    else if (oauthProviders.microsoft && c.config?.host === 'outlook.office365.com') window.location.href = '/auth/microsoft/start';
+    else changePassword(c.id);
+  };
+
   return (
     <div className="connections">
       <h2>Mes applications</h2>
+      <p className="hint">Connecte tes comptes en un clic : le reste est automatique.</p>
 
-      <h3>Ajouter une application</h3>
-      <p className="hint">
-        Choisis une app, saisis ton adresse et ton mot de passe d'application : le reste est préconfiguré.
-        Le fil vérifie les sources actives toutes les <code>60 s</code>.
-      </p>
+      {!oauthLoaded ? (
+        <p className="hint">Chargement des connexions…</p>
+      ) : hasOAuth ? (
+        <div className="connect-grid">
+          {oauthProviders.google && (
+            <button className="connect-card" onClick={() => { window.location.href = '/auth/google/start'; }}>
+              <span className="connect-icon" aria-hidden="true">📧</span>
+              <span className="connect-text">
+                <strong>{gmailConnected ? 'Reconnecter Gmail' : 'Gmail'}</strong>
+                <span>{gmailConnected ? 'Compte connecté' : 'Se connecter avec Google'}</span>
+              </span>
+            </button>
+          )}
+          {oauthProviders.microsoft && (
+            <button className="connect-card" onClick={() => { window.location.href = '/auth/microsoft/start'; }}>
+              <span className="connect-icon" aria-hidden="true">📨</span>
+              <span className="connect-text">
+                <strong>{outlookConnected ? 'Reconnecter Outlook' : 'Outlook'}</strong>
+                <span>{outlookConnected ? 'Compte connecté' : 'Se connecter avec Microsoft'}</span>
+              </span>
+            </button>
+          )}
+          {oauthProviders.google && (
+            <button className="connect-card" onClick={() => { window.location.href = '/auth/google/calendar/start'; }}>
+              <span className="connect-icon" aria-hidden="true">🗓️</span>
+              <span className="connect-text">
+                <strong>{gcalConnected ? 'Reconnecter Google Agenda' : 'Google Agenda'}</strong>
+                <span>{gcalConnected ? 'Compte connecté' : 'Se connecter avec Google'}</span>
+              </span>
+            </button>
+          )}
+          {oauthProviders.slack && (
+            <button className="connect-card" onClick={() => { window.location.href = '/auth/slack/start'; }}>
+              <span className="connect-icon" aria-hidden="true">💬</span>
+              <span className="connect-text">
+                <strong>{slackConnected ? 'Reconnecter Slack' : 'Slack'}</strong>
+                <span>{slackConnected ? 'Compte connecté' : 'Ajouter à Slack'}</span>
+              </span>
+            </button>
+          )}
+        </div>
+      ) : (
+        <p className="hint">Connexion en un clic non configurée sur ce serveur : utilise les options avancées ci-dessous.</p>
+      )}
+
+      {connections.length > 0 && (
+        <div className="connected-list">
+          <h3>Comptes connectés</h3>
+          <ul className="endpoint-list">
+            {connections.map((c) => (
+              <li key={c.id} className={`endpoint connected-row ${c.active ? '' : 'revoked'}`}>
+                <div>
+                  <strong>{connectionLabel(c)}</strong>
+                  {c.config?.user && <span className="value">{c.config.user}</span>}
+                  {c.needsReconnect && <span className="error small">reconnexion requise</span>}
+                </div>
+                <div className="result-actions">
+                  <span className="badge">{c.active ? 'Connecté' : 'En pause'}</span>
+                  {c.needsReconnect && c.connectorId === 'imap' && (
+                    <button className="btn small" onClick={() => reconnectImap(c)}>Reconnecter</button>
+                  )}
+                  {c.needsReconnect && c.connectorId === 'gcal' && (
+                    <button className="btn small" onClick={() => { window.location.href = '/auth/google/calendar/start'; }}>Reconnecter</button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <details className="details advanced" open={advancedOpen} onToggle={(e) => setAdvancedOpen((e.currentTarget as HTMLDetailsElement).open)}>
+        <summary>Avancé — configuration manuelle, gestion et webhooks</summary>
+        <h3>Ajouter manuellement</h3>
+        <p className="hint">
+          Choisis une app, saisis ton adresse et ton mot de passe d'application : le reste est préconfiguré.
+          Le fil vérifie les sources actives toutes les <code>60 s</code>.
+        </p>
 
       <div className="form">
         <label>
@@ -675,15 +782,6 @@ export function Connections({ user, initialConnector }: { user?: User; initialCo
         </ul>
       )}
 
-      {oauthProviders.google && !connections.some((c) => c.connectorId === 'gcal') && (
-        <div className="oauth-cta">
-          <button className="btn" onClick={() => { window.location.href = '/auth/google/calendar/start'; }}>
-            Connecter Google Agenda
-          </button>
-          <span className="hint">Tes rendez-vous apparaissent dans le fil (lecture seule).</span>
-        </div>
-      )}
-
       <details className="details advanced">
         <summary>Avancé — webhooks (développeurs)</summary>
 
@@ -784,6 +882,7 @@ export function Connections({ user, initialConnector }: { user?: User; initialCo
             ))}
           </ul>
         )}
+      </details>
       </details>
     </div>
   );
