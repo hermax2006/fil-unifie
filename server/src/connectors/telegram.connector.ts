@@ -12,11 +12,18 @@ function botToken(tokens: Record<string, unknown> | null): string {
 }
 
 async function call(token: string, method: string, payload?: Record<string, unknown>): Promise<any> {
-  const res = await fetch(`${API}/bot${token}/${method}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload ?? {}),
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API}/bot${token}/${method}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload ?? {}),
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch (err: any) {
+    const cause = err?.cause?.code ?? err?.cause?.message;
+    throw new Error(`Telegram API injoignable : ${err?.message ?? err}${cause ? ` (${cause})` : ''}`);
+  }
   const data = (await res.json().catch(() => null)) as any;
   if (!res.ok || !data?.ok) {
     const desc = data?.description ?? `HTTP ${res.status}`;
@@ -102,13 +109,31 @@ export class TelegramConnector extends BaseConnector {
   }
 }
 
+/** Texte lisible d'un message Telegram, y compris les médias sans légende. */
+export function telegramMessageText(m: any): string {
+  const text = typeof m?.text === 'string' ? m.text : typeof m?.caption === 'string' ? m.caption : '';
+  if (text.trim()) return text.trim();
+  if (Array.isArray(m?.photo) && m.photo.length > 0) return '[Photo]';
+  if (m?.document) return `[Document : ${m.document.file_name || 'fichier'}]`;
+  if (m?.voice) return '[Message vocal]';
+  if (m?.audio) return `[Audio : ${m.audio.title || m.audio.file_name || 'fichier'}]`;
+  if (m?.video_note) return '[Vidéo ronde]';
+  if (m?.video) return '[Vidéo]';
+  if (m?.animation) return '[GIF]';
+  if (m?.sticker) return `[Sticker${m.sticker.emoji ? ` ${m.sticker.emoji}` : ''}]`;
+  if (m?.location) return `[Position : ${m.location.latitude}, ${m.location.longitude}]`;
+  if (m?.contact) return `[Contact : ${[m.contact.first_name, m.contact.last_name].filter(Boolean).join(' ') || m.contact.phone_number || 'inconnu'}]`;
+  if (m?.poll) return `[Sondage : ${m.poll.question || 'sans titre'}]`;
+  return '';
+}
+
 /** Convertit une update Telegram (message) en événement du fil. */
 function toEvents(update: any, accountId: string): NewEvent[] {
   const m = update?.message;
   if (!m) return [];
   if (m.from?.is_bot) return []; // ignore les messages de bots (dont le nôtre)
-  const text = typeof m.text === 'string' ? m.text : typeof m.caption === 'string' ? m.caption : '';
-  if (!text.trim()) return [];
+  const text = telegramMessageText(m);
+  if (!text) return [];
 
   const name = [m.from?.first_name, m.from?.last_name].filter(Boolean).join(' ')
     || m.from?.username || 'Inconnu';

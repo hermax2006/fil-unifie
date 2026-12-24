@@ -27,7 +27,10 @@ function parseJson<T>(raw: string | null): T | null {
 }
 
 function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  if (!(err instanceof Error)) return String(err);
+  const cause = (err as { cause?: { code?: string; message?: string } }).cause;
+  const detail = cause?.code ?? cause?.message;
+  return detail ? `${err.message} (${detail})` : err.message;
 }
 
 /** Interroge une connexion et met ses nouveaux événements en file. */

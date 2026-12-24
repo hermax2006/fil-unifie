@@ -53,6 +53,15 @@ describe('TelegramConnector', () => {
     expect(events[0].body).toBe('Légende');
   });
 
+  it('accepte les médias sans légende (photo, vocal, document)', () => {
+    const photo = connector.normalize({ headers: {}, rawBody: Buffer.from(''), body: update({ text: undefined, caption: undefined, photo: [{ file_id: 'x' }] }) } as any, 'a');
+    expect(photo[0].body).toBe('[Photo]');
+    const voice = connector.normalize({ headers: {}, rawBody: Buffer.from(''), body: update({ text: undefined, voice: { file_id: 'v' } }) } as any, 'a');
+    expect(voice[0].body).toBe('[Message vocal]');
+    const doc = connector.normalize({ headers: {}, rawBody: Buffer.from(''), body: update({ text: undefined, document: { file_name: 'facture.pdf' } }) } as any, 'a');
+    expect(doc[0].body).toBe('[Document : facture.pdf]');
+  });
+
   it('poll : appelle getUpdates avec le curseur et avance l’offset', async () => {
     const calls = stubTelegram([update({ message_id: 42 }), { ...update({ message_id: 43 }), update_id: 1002 }]);
     const res = await connector.poll({
