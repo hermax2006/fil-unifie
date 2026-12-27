@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS events (
   connector_id TEXT NOT NULL,
   connection_id TEXT,
   external_id TEXT,
+  thread_id TEXT,
   dedup_key TEXT NOT NULL UNIQUE,
   kind TEXT NOT NULL,
   author_json TEXT,
@@ -77,6 +78,7 @@ CREATE INDEX IF NOT EXISTS idx_events_received_at ON events(received_at DESC);
 CREATE INDEX IF NOT EXISTS idx_events_account ON events(account_id);
 CREATE INDEX IF NOT EXISTS idx_events_user ON events(user_id);
 CREATE INDEX IF NOT EXISTS idx_events_connection ON events(connection_id);
+CREATE INDEX IF NOT EXISTS idx_events_thread ON events(thread_id);
 CREATE INDEX IF NOT EXISTS idx_events_dedup ON events(dedup_key);
 
 -- Métadonnées de pièces jointes (pas le contenu binaire)

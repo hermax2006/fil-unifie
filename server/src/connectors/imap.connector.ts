@@ -3,6 +3,7 @@ import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 import nodemailer from 'nodemailer';
 import { BaseConnector, type PollContext, type PollResult, type WebhookRequest, type ReplyContext, type ReplyResult, type AttachmentRef, type DownloadAttachmentResult } from './base.connector.js';
+import { imapThreadId } from '../utils/threads.js';
 
 function asString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
@@ -366,6 +367,7 @@ export class ImapConnector extends BaseConnector {
                 connector: this.info.id,
                 accountId: ctx.accountId,
                 externalId: asString(envelope?.messageId) ?? `uid:${message.uid}`,
+                threadId: imapThreadId(ctx.connectionId ?? ctx.accountId, subject),
                 kind: 'message',
                 author: from ? { id: from.address, name: from.name || from.address || 'inconnu' } : undefined,
                 title: subject,

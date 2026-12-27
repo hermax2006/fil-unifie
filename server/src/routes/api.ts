@@ -4,7 +4,7 @@ import { registry } from '../connectors/registry.js';
 import { get } from '../db/client.js';
 import { config } from '../config/index.js';
 import { isBullReady } from '../queues/index.js';
-import { listEvents, markEventRead, countUnread, countUnreadByConnector, countEvents, markAllRead, getEventForReply } from '../db/events.store.js';
+import { listEvents, markEventRead, countUnread, countUnreadByConnector, countEvents, markAllRead, getEventForReply, getEventThread } from '../db/events.store.js';
 import { sseHandler } from '../sse/index.js';
 import { requireAuth, attachUser, type AuthRequest } from '../auth/middleware.js';
 import { validateBody, validateQuery } from '../utils/validate.js';
@@ -199,6 +199,14 @@ apiRouter.get('/events/:id/outbound', isProd ? requireAuth : attachUser, async (
   const event = await getEventForReply(id, req.userId);
   if (!event) return void res.status(404).json({ error: 'événement introuvable' });
   return void res.json(await listOutboundForEvent(id, req.userId));
+});
+
+// Conversation complète d'un événement (même fil mail, même chat, même thread Slack).
+apiRouter.get('/events/:id/thread', isProd ? requireAuth : attachUser, async (req: AuthRequest, res) => {
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const events = await getEventThread(id, req.userId);
+  if (events.length === 0) return void res.status(404).json({ error: 'événement introuvable' });
+  return void res.json(events);
 });
 
 const outboundQuery = z.object({

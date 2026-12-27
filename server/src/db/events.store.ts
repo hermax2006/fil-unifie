@@ -9,6 +9,7 @@ import {
   markAllRead as repoMarkAllRead,
   getEventContent as repoGetEventContent,
   getEventForReply as repoGetEventForReply,
+  getEventThread as repoGetEventThread,
   type EventFilters,
 } from './repos/events.repo.js';
 
@@ -46,4 +47,8 @@ export async function getEventContent(id: string, userId?: string) {
 
 export async function getEventForReply(id: string, userId?: string) {
   return repoGetEventForReply(id, userId);
+}
+
+export async function getEventThread(id: string, userId?: string) {
+  return repoGetEventThread(id, userId);
 }

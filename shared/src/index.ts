@@ -22,6 +22,7 @@ export interface UnifiedEvent {
   accountId: string;          // compte connecté de l'utilisateur
   connectionId?: string;      // connexion source (polling) pour répondre/mettre à jour
   externalId?: string;        // identifiant d'origine dans l'app source
+  threadId?: string;          // clé de conversation (thread IMAP/Slack, chat Telegram…)
   kind: EventKind;
   author?: { id?: string; name: string };
   title?: string;

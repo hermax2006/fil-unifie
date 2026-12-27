@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS events (
   connector_id TEXT NOT NULL,
   connection_id TEXT,
   external_id TEXT,
+  thread_id TEXT,
   dedup_key TEXT NOT NULL UNIQUE,
   kind TEXT NOT NULL,
   author_json TEXT,
@@ -73,6 +74,9 @@ CREATE INDEX IF NOT EXISTS idx_events_account ON events(account_id);
 CREATE INDEX IF NOT EXISTS idx_events_user ON events(user_id);
 CREATE INDEX IF NOT EXISTS idx_events_connection ON events(connection_id);
 CREATE INDEX IF NOT EXISTS idx_events_dedup ON events(dedup_key);
+-- Bases existantes : ajout idempotent de la clé de conversation.
+ALTER TABLE events ADD COLUMN IF NOT EXISTS thread_id TEXT;
+CREATE INDEX IF NOT EXISTS idx_events_thread ON events(thread_id);
 
 CREATE TABLE IF NOT EXISTS event_attachments (
   id TEXT PRIMARY KEY,
@@ -171,4 +175,4 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
 );
 CREATE INDEX IF NOT EXISTS idx_password_reset_user ON password_reset_tokens(user_id);
 
-INSERT INTO schema_version (version) VALUES (10) ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_version (version) VALUES (11) ON CONFLICT (version) DO NOTHING;

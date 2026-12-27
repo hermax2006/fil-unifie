@@ -9,6 +9,8 @@ export interface WebhookRequest {
 /** Contexte fourni à un connecteur qui interroge une source distante (polling). */
 export interface PollContext {
   accountId: string;
+  /** Connexion source (pour les clés de conversation propres à la boîte…). */
+  connectionId?: string;
   config: Record<string, unknown>;
   tokens: Record<string, unknown> | null;
   /** Dernière interrogation réussie, pour ne récupérer que le nouveau contenu. */

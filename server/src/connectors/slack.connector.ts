@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { NewEvent } from '@fil/shared';
 import { BaseConnector, header, type EnrichContext, type ReplyContext, type ReplyResult, type WebhookRequest } from './base.connector.js';
+import { slackThreadId } from '../utils/threads.js';
 
 function asString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
@@ -49,15 +50,17 @@ export class SlackConnector extends BaseConnector {
     if (e.type !== 'message' && e.type !== 'app_mention') return [];
     if (e.subtype || e.bot_id || !e.text) return []; // ignore éditions, messages de bots (dont les nôtres), etc.
     const channel = asString(e.channel) ?? 'inconnu';
+    const ts = String(e.ts);
     return [{
       connector: this.info.id,
       accountId,
-      externalId: `slack:${channel}:${e.ts}`,
+      externalId: `slack:${channel}:${ts}`,
+      threadId: slackThreadId(channel, ts, asString(e.thread_ts)),
       kind: e.type === 'app_mention' ? 'mention' : 'message',
       author: { id: e.user, name: e.user ? `@${e.user}` : 'Inconnu' },
       body: e.text,
       url: `https://slack.com/app_redirect?channel=${encodeURIComponent(channel)}`,
-      occurredAt: new Date(Number(e.ts) * 1000).toISOString(),
+      occurredAt: new Date(Number(ts) * 1000).toISOString(),
     }];
   }
 

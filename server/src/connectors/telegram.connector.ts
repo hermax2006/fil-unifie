@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { NewEvent } from '@fil/shared';
 import { BaseConnector, header, type PollContext, type PollResult, type ReplyContext, type ReplyResult, type WebhookRequest } from './base.connector.js';
+import { telegramThreadId } from '../utils/threads.js';
 
 const API = 'https://api.telegram.org';
 
@@ -143,6 +144,7 @@ function toEvents(update: any, accountId: string): NewEvent[] {
     connector: 'telegram',
     accountId,
     externalId: `tg:${chatId}:${m.message_id}`,
+    threadId: telegramThreadId(chatId, m.message_thread_id),
     kind: 'message',
     // author.id = chat.id pour que « Répondre » retrouve la conversation.
     author: { id: chatId, name },

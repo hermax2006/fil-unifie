@@ -210,14 +210,19 @@ function previewText(text: string): string {
     .trim();
 }
 
-export function EventCard({ event, selected, onSelect }: {
+export function EventCard({ event, selected, threadCount = 1, unreadCount, onSelect }: {
   event: UnifiedEvent;
   selected?: boolean;
+  /** Nombre de messages dans la conversation (1 = pas de badge). */
+  threadCount?: number;
+  /** Non-lus de la conversation (sinon on se base sur le message affiché). */
+  unreadCount?: number;
   onSelect: (id: string) => void;
 }) {
+  const unread = unreadCount !== undefined ? unreadCount > 0 : !event.readAt;
   return (
     <li
-      className={`event${event.readAt ? ' read' : ' unread'}${selected ? ' selected' : ''}`}
+      className={`event${unread ? ' unread' : ' read'}${selected ? ' selected' : ''}${threadCount > 1 ? ' thread' : ''}`}
       tabIndex={-1}
       ref={(el) => {
         if (selected && el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -227,9 +232,17 @@ export function EventCard({ event, selected, onSelect }: {
       aria-current={selected ? 'true' : undefined}
     >
       <div className="event-header">
-        <span className={`dot${event.readAt ? ' read' : ''}`} aria-label={event.readAt ? 'lu' : 'non lu'} />
+        <span className={`dot${unread ? '' : ' read'}`} aria-label={unread ? 'non lu' : 'lu'} />
         <span className="event-author">{event.author?.name ?? 'Alerte'}</span>
         <span className="app-badge">{appLabel(event.connector)}</span>
+        {threadCount > 1 && (
+          <span
+            className={`thread-badge${unreadCount ? ' has-unread' : ''}`}
+            title={`Conversation de ${threadCount} messages${unreadCount ? ` dont ${unreadCount} non lus` : ''}`}
+          >
+            {threadCount} messages{unreadCount ? ` · ${unreadCount} non lu${unreadCount > 1 ? 's' : ''}` : ''}
+          </span>
+        )}
         <span className="event-time">{fmtTime(event.receivedAt)}</span>
       </div>
       {event.title && <div className="event-title">{event.title}</div>}
@@ -240,14 +253,17 @@ export function EventCard({ event, selected, onSelect }: {
 
 /* ---------- Panneau détail (3e colonne, maquette) ---------- */
 
-export function EventPanel({ event, onMarkRead, onArchive, onReplySent, onClose }: {
+export function EventPanel({ event, onMarkRead, onArchive, onReplySent, onSelectEvent, onClose }: {
   event: UnifiedEvent;
   onMarkRead: (id: string) => void;
   onArchive: (id: string) => void;
   onReplySent: () => void;
+  /** Ouvre un autre message de la même conversation. */
+  onSelectEvent: (event: UnifiedEvent) => void;
   onClose: () => void;
 }) {
   const [outbound, setOutbound] = useState<OutboundRow[] | null>(null);
+  const [thread, setThread] = useState<UnifiedEvent[] | null>(null);
   const [showFields, setShowFields] = useState(false);
 
   useEffect(() => {
@@ -260,6 +276,15 @@ export function EventPanel({ event, onMarkRead, onArchive, onReplySent, onClose 
     return () => { cancelled = true; };
   }, [event.id, onReplySent]);
 
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/events/${event.id}/thread`, { credentials: 'include' })
+      .then((r) => (r.ok ? readJson<UnifiedEvent[]>(r) : []))
+      .then((rows) => { if (!cancelled) setThread(rows ?? []); })
+      .catch(() => { if (!cancelled) setThread([]); });
+    return () => { cancelled = true; };
+  }, [event.id]);
+
   const replyable = REPLYABLE.has(event.connector);
   const app = appLabel(event.connector);
 
@@ -271,6 +296,33 @@ export function EventPanel({ event, onMarkRead, onArchive, onReplySent, onClose 
         <span className="app-badge">{app}</span>
         <span>{fmtDate(event.occurredAt)}</span>
       </div>
+
+      {thread && thread.length > 1 && (
+        <details className="thread-history" open>
+          <summary>Conversation · {thread.length} messages</summary>
+          <ul className="thread-list">
+            {thread.map((m) => (
+              <li key={m.id}>
+                <button
+                  type="button"
+                  className={`thread-item${m.id === event.id ? ' current' : ''}`}
+                  onClick={() => { if (m.id !== event.id) onSelectEvent(m); }}
+                  aria-current={m.id === event.id ? 'true' : undefined}
+                  title={m.id === event.id ? 'Message affiché' : 'Ouvrir ce message'}
+                >
+                  <span className="thread-head">
+                    <span className={`dot${m.readAt ? ' read' : ''}`} aria-label={m.readAt ? 'lu' : 'non lu'} />
+                    <span className="thread-author">{m.author?.name ?? 'Alerte'}</span>
+                    <span className="thread-time">{fmtDate(m.occurredAt)}</span>
+                  </span>
+                  {m.title && <span className="thread-title">{m.title}</span>}
+                  <span className="thread-preview">{previewText(m.body).slice(0, 160)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       {event.title && <h2 className="detail-title">{event.title}</h2>}
       {event.author?.name && <div className="detail-author">De {event.author.name}</div>}
@@ -331,7 +383,7 @@ export function EventPanel({ event, onMarkRead, onArchive, onReplySent, onClose 
       </div>
 
       {replyable && (
-        <ReplySection event={event} app={app} showFields={showFields} onToggleFields={() => setShowFields((s) => !s)} onSent={onReplySent} />
+        <ReplySection key={event.id} event={event} app={app} showFields={showFields} onToggleFields={() => setShowFields((s) => !s)} onSent={onReplySent} />
       )}
     </aside>
   );

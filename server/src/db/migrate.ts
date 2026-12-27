@@ -246,6 +246,18 @@ export async function migrate() {
     setVersion(10);
   }
 
+  // v11: clé de conversation (thread) pour regrouper les messages d'un fil.
+  if (current < 11) {
+    try {
+      db.exec('ALTER TABLE events ADD COLUMN thread_id TEXT');
+    } catch (e: any) {
+      if (!String(e?.message || '').includes('duplicate column name')) throw e;
+    }
+    db.exec('CREATE INDEX IF NOT EXISTS idx_events_thread ON events(thread_id)');
+    setVersion(11);
+    current = 11;
+  }
+
   // Colonnes optionnelles : ajout idempotent à chaque démarrage, pour couvrir
   // les bases dont schema_version a dépassé 8 avant l'ajout de meta_json.
   ensureColumns();
@@ -262,4 +274,6 @@ function ensureColumn(table: string, column: string, definition: string) {
 function ensureColumns() {
   ensureColumn('outbound_messages', 'attempts', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('event_attachments', 'meta_json', 'TEXT');
+  ensureColumn('events', 'thread_id', 'TEXT');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_events_thread ON events(thread_id)');
 }

@@ -48,6 +48,8 @@ export function Feed({ view, onViewChange, appFilter, onAppChange, selectedId, o
   headerExtra?: ReactNode;
 }) {
   const [events, setEvents] = useState<UnifiedEvent[]>([]);
+  /** Message ouvert depuis l'historique d'une conversation (pas forcément dans la page chargée). */
+  const [extraSelected, setExtraSelected] = useState<UnifiedEvent | null>(null);
   const [archived, setArchived] = useState<Set<string>>(() => loadArchived());
   const [notifState, setNotifState] = useState<string>(() => permission());
   const [searchInput, setSearchInput] = useState('');
@@ -196,47 +198,71 @@ export function Feed({ view, onViewChange, appFilter, onAppChange, selectedId, o
     return () => es.close();
   }, [matches]);
 
-  // Raccourcis clavier : j/k naviguer, Entrée ouvrir, u marquer lu.
+  const visible = useMemo(() => events.filter(matches), [events, matches]);
+
+  // Une carte = une conversation (thread) ; les messages sont triés du plus récent au plus ancien.
+  const conversations = useMemo(() => {
+    const map = new Map<string, UnifiedEvent[]>();
+    for (const e of visible) {
+      const key = e.threadId ?? e.id;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(e);
+    }
+    return Array.from(map.entries())
+      .map(([key, list]) => {
+        const ordered = [...list].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
+        return {
+          key,
+          latest: ordered[0],
+          events: ordered,
+          unread: ordered.filter((e) => !e.readAt).length,
+        };
+      })
+      .sort((a, b) => b.latest.receivedAt.localeCompare(a.latest.receivedAt));
+  }, [visible]);
+
+  // Raccourcis clavier : j/k naviguer entre conversations, u marquer lu, Échap fermer.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const t = e.target as HTMLElement | null;
       if (t && ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName)) return;
-      if (visible.length === 0) return;
-      const idx = selectedId ? visible.findIndex((ev) => ev.id === selectedId) : -1;
+      if (conversations.length === 0) return;
+      const idx = selectedId ? conversations.findIndex((c) => c.events.some((ev) => ev.id === selectedId)) : -1;
       if (e.key === 'j') {
-        const next = visible[Math.min(idx + 1, visible.length - 1)];
-        if (next) onSelect(next.id);
+        const next = conversations[Math.min(idx + 1, conversations.length - 1)];
+        if (next) { setExtraSelected(null); onSelect(next.latest.id); }
       } else if (e.key === 'k') {
-        const prev = visible[Math.max(idx - 1, 0)];
-        if (prev) onSelect(prev.id);
+        const prev = conversations[Math.max(idx - 1, 0)];
+        if (prev) { setExtraSelected(null); onSelect(prev.latest.id); }
       } else if (e.key === 'u' && selectedId) {
         void markRead(selectedId);
       } else if (e.key === 'Escape' && selectedId) {
+        setExtraSelected(null);
         onSelect(null);
       }
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [events, archived, selectedId, view, appFilter, search]);
+  }, [conversations, selectedId]);
 
-  const visible = useMemo(() => events.filter(matches), [events, matches]);
-
-  // Cartes groupées par jour (AUJOURD'HUI / HIER / …)
+  // Conversations groupées par jour (celles du message le plus récent).
   const groups = useMemo(() => {
-    const map = new Map<string, UnifiedEvent[]>();
-    for (const e of visible) {
-      const g = dayGroup(e.receivedAt);
+    const map = new Map<string, typeof conversations>();
+    for (const c of conversations) {
+      const g = dayGroup(c.latest.receivedAt);
       if (!map.has(g)) map.set(g, []);
-      map.get(g)!.push(e);
+      map.get(g)!.push(c);
     }
     return Array.from(map.entries());
-  }, [visible]);
+  }, [conversations]);
 
-  const selected = useMemo(
-    () => (selectedId ? visible.find((e) => e.id === selectedId) ?? events.find((e) => e.id === selectedId) : undefined),
-    [selectedId, visible, events],
-  );
+  const selected = useMemo(() => {
+    if (!selectedId) return undefined;
+    return visible.find((e) => e.id === selectedId)
+      ?? events.find((e) => e.id === selectedId)
+      ?? (extraSelected?.id === selectedId ? extraSelected : undefined);
+  }, [selectedId, visible, events, extraSelected]);
 
   async function markRead(id: string) {
     const res = await fetch(`/api/events/${id}/read`, { method: 'POST', credentials: 'include' });
@@ -255,6 +281,7 @@ export function Feed({ view, onViewChange, appFilter, onAppChange, selectedId, o
       return next;
     });
     setEvents((prev) => prev.filter((e) => e.id !== id));
+    setExtraSelected(null);
     onSelect(null);
   }
 
@@ -330,12 +357,17 @@ export function Feed({ view, onViewChange, appFilter, onAppChange, selectedId, o
               <section key={label} aria-label={label}>
                 <h3 className="day-group">{label}</h3>
                 <ul className="feed-list">
-                  {list.map((e) => (
+                  {list.map((c) => (
                     <EventCard
-                      key={e.id}
-                      event={e}
-                      selected={selectedId === e.id}
-                      onSelect={(id) => onSelect(selectedId === id ? null : id)}
+                      key={c.key}
+                      event={c.latest}
+                      selected={selectedId !== null && c.events.some((e) => e.id === selectedId)}
+                      threadCount={c.events.length}
+                      unreadCount={c.unread}
+                      onSelect={(id) => {
+                        setExtraSelected(null);
+                        onSelect(selectedId === id ? null : id);
+                      }}
                     />
                   ))}
                 </ul>
@@ -364,7 +396,8 @@ export function Feed({ view, onViewChange, appFilter, onAppChange, selectedId, o
           onMarkRead={(id) => void markRead(id)}
           onArchive={(id) => void archive(id)}
           onReplySent={() => void loadCounts()}
-          onClose={() => onSelect(null)}
+          onSelectEvent={(ev) => { setExtraSelected(ev); onSelect(ev.id); }}
+          onClose={() => { setExtraSelected(null); onSelect(null); }}
         />
       )}
     </div>

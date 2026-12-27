@@ -1,6 +1,7 @@
 import { all, get, run, transaction } from '../client.js';
 import type { UnifiedEvent } from '@fil/shared';
 import { createHash, randomUUID } from 'node:crypto';
+import { deriveThreadId, resolveThreadId } from '../../utils/threads.js';
 
 export function makeDedupKey(e: UnifiedEvent): string {
   const base = [
@@ -18,16 +19,17 @@ export function makeDedupKey(e: UnifiedEvent): string {
 export async function addEventRow(e: UnifiedEvent & { userId?: string | null; dedupKey?: string }): Promise<boolean> {
   const dedupKey = e.dedupKey ?? makeDedupKey(e);
   const cols = [
-    'id', 'user_id', 'account_id', 'connector_id', 'connection_id', 'external_id',
+    'id', 'user_id', 'account_id', 'connector_id', 'connection_id', 'external_id', 'thread_id',
     'dedup_key', 'kind', 'author_json', 'title', 'body', 'url', 'occurred_at', 'received_at', 'read_at',
   ].join(', ');
-  const markers = Array(15).fill('?').join(', ');
+  const markers = Array(16).fill('?').join(', ');
   try {
     await transaction(async (tx) => {
       await tx.run(
         `INSERT INTO events (${cols}) VALUES (${markers})`,
         [
           e.id, e.userId ?? null, e.accountId, e.connector, e.connectionId ?? null, e.externalId ?? null,
+          e.threadId ?? deriveThreadId(e) ?? null,
           dedupKey, e.kind, e.author ? JSON.stringify(e.author) : null, e.title ?? null, e.body,
           e.url ?? null, e.occurredAt, e.receivedAt, e.readAt ?? null,
         ],
@@ -89,7 +91,7 @@ export async function listEvents(limit = 100, userId?: string, filters: EventFil
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const rows = await all<any>(`
     SELECT id, connector_id as connector, account_id as "accountId", connection_id as "connectionId",
-           external_id as "externalId", kind, author_json, title, body, url,
+           external_id as "externalId", thread_id as "threadId", kind, author_json, title, body, url,
            occurred_at as "occurredAt", received_at as "receivedAt", read_at as "readAt"
     FROM events
     ${whereSql}
@@ -97,6 +99,18 @@ export async function listEvents(limit = 100, userId?: string, filters: EventFil
     LIMIT ?
   `, [...params, limit]);
 
+  return mapEventRows(rows);
+}
+
+const EVENT_SELECT = `
+  SELECT id, connector_id as connector, account_id as "accountId", connection_id as "connectionId",
+         external_id as "externalId", thread_id as "threadId", kind, author_json, title, body, url,
+         occurred_at as "occurredAt", received_at as "receivedAt", read_at as "readAt"
+  FROM events
+`;
+
+/** Transforme les lignes SQL en événements partagés (avec leurs pièces jointes). */
+async function mapEventRows(rows: any[]): Promise<UnifiedEvent[]> {
   const attachmentsByEvent = new Map<string, { filename: string; contentType?: string; size?: number }[]>();
   if (rows.length > 0) {
     const placeholders = rows.map(() => '?').join(',');
@@ -118,22 +132,69 @@ export async function listEvents(limit = 100, userId?: string, filters: EventFil
     }
   }
 
-  return rows.map((r) => ({
-    id: r.id,
-    connector: r.connector,
-    accountId: r.accountId,
-    connectionId: r.connectionId ?? undefined,
-    externalId: r.externalId ?? undefined,
-    kind: r.kind,
-    author: r.author_json ? JSON.parse(r.author_json) : undefined,
-    title: r.title ?? undefined,
-    body: r.body,
-    url: r.url ?? undefined,
-    attachments: attachmentsByEvent.get(r.id),
-    occurredAt: r.occurredAt,
-    receivedAt: r.receivedAt,
-    readAt: r.readAt ?? undefined,
-  }));
+  return rows.map((r) => {
+    let author: { id?: string; name: string } | undefined;
+    try { author = r.author_json ? JSON.parse(r.author_json) : undefined; } catch { author = undefined; }
+    const threadId = r.threadId ?? deriveThreadId({
+      connector: r.connector,
+      accountId: r.accountId,
+      connectionId: r.connectionId ?? undefined,
+      externalId: r.externalId ?? undefined,
+      title: r.title ?? undefined,
+      author,
+    });
+    return {
+      id: r.id,
+      connector: r.connector,
+      accountId: r.accountId,
+      connectionId: r.connectionId ?? undefined,
+      externalId: r.externalId ?? undefined,
+      threadId: threadId ?? undefined,
+      kind: r.kind,
+      author,
+      title: r.title ?? undefined,
+      body: r.body,
+      url: r.url ?? undefined,
+      attachments: attachmentsByEvent.get(r.id),
+      occurredAt: r.occurredAt,
+      receivedAt: r.receivedAt,
+      readAt: r.readAt ?? undefined,
+    };
+  });
+}
+
+/**
+ * Messages d'une même conversation, triés du plus ancien au plus récent.
+ * Les anciennes lignes sans thread_id stocké sont rapprochées via la clé dérivée.
+ */
+export async function getEventThread(id: string, userId?: string, limit = 200): Promise<UnifiedEvent[]> {
+  const targetRows = userId
+    ? await all<any>(`${EVENT_SELECT} WHERE id = ? AND (user_id = ? OR user_id IS NULL)`, [id, userId])
+    : await all<any>(`${EVENT_SELECT} WHERE id = ?`, [id]);
+  const [target] = await mapEventRows(targetRows);
+  if (!target) return [];
+  const threadId = resolveThreadId(target);
+  if (!threadId) return [target];
+
+  const where = ['connector_id = ?', 'account_id = ?', '(thread_id = ? OR thread_id IS NULL)'];
+  const params: any[] = [target.connector, target.accountId, threadId];
+  if (target.connectionId) {
+    where.push('connection_id = ?');
+    params.push(target.connectionId);
+  }
+  if (userId) {
+    where.push('(user_id = ? OR user_id IS NULL)');
+    params.push(userId);
+  }
+  const rows = await all<any>(`
+    ${EVENT_SELECT}
+    WHERE ${where.join(' AND ')}
+    ORDER BY occurred_at ASC, received_at ASC
+    LIMIT ?
+  `, [...params, limit]);
+  const events = await mapEventRows(rows);
+  const filtered = events.filter((e) => resolveThreadId(e) === threadId);
+  return filtered.some((e) => e.id === id) ? filtered : [...filtered, target];
 }
 
 export async function markEventRead(id: string, userId?: string): Promise<boolean> {

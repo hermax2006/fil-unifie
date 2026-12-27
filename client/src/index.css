@@ -422,6 +422,95 @@ body {
   color: var(--ink-2);
 }
 
+/* Conversation (thread) : badge sur la carte + historique dans le détail */
+.event.thread { border-left: 3px solid var(--accent-border); }
+.thread-badge {
+  padding: 0.12rem 0.55rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-strong);
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.thread-badge.has-unread { font-weight: 700; }
+
+.thread-history {
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  padding: 0.5rem 0.7rem;
+}
+.thread-history > summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+  user-select: none;
+}
+.thread-list {
+  list-style: none;
+  margin: 0.55rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-height: 230px;
+  overflow-y: auto;
+}
+.thread-item {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  padding: 0.45rem 0.6rem;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  box-sizing: border-box;
+}
+.thread-item:hover { border-color: var(--accent); }
+.thread-item.current {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  cursor: default;
+}
+.thread-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.thread-author {
+  font-weight: 600;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thread-time { margin-left: auto; color: var(--muted-2); white-space: nowrap; }
+.thread-title {
+  font-weight: 600;
+  font-size: 0.82rem;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thread-preview {
+  font-size: 0.82rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .event-attachments { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
 .attachment-label { font-size: 0.8rem; color: var(--muted); }
 .attachment {

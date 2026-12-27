@@ -64,6 +64,7 @@ export async function pollConnection(row: PollingConnectionRow): Promise<number>
     if (tokenError) throw tokenError;
     const result = await connector.poll({
       accountId: row.account_id,
+      connectionId: row.id,
       config: cfg,
       tokens,
       lastPolledAt: sync?.last_polled_at ?? undefined,
