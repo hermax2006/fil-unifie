@@ -44,6 +44,6 @@ services:
       - key: AI_API_KEY
         sync: false
       - key: AI_BASE_URL
-        sync: false
+        value: https://api.groq.com/openai/v1
       - key: AI_MODEL
-        sync: false
+        value: openai/gpt-oss-120b
