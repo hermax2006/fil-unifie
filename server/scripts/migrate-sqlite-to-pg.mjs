@@ -64,7 +64,29 @@ for (const name of existingTables) {
   }
 }
 
-const client = new pg.Client({ connectionString: databaseUrl });
+// Supabase utilise sa propre CA racine, absente du magasin de confiance de Node.
+// On retire sslmode (qui écraserait l'option ssl) et on fournit le certificat public.
+function pgClientConfig(url) {
+  try {
+    const parsed = new URL(url);
+    if (/(^|\.)supabase\.(com|co)$/i.test(parsed.hostname)) {
+      for (const key of ['sslmode', 'sslrootcert', 'sslcert', 'sslkey', 'sslnegotiation']) {
+        parsed.searchParams.delete(key);
+      }
+      const caPath = process.env.SUPABASE_CA_CERT_PATH
+        ?? path.resolve(__dirname, '../certs/prod-ca-2021.crt');
+      return {
+        connectionString: parsed.toString(),
+        ssl: { ca: fs.readFileSync(caPath, 'utf8'), rejectUnauthorized: true },
+      };
+    }
+  } catch {
+    // URL non standard : on laisse pg gérer tel quel.
+  }
+  return { connectionString: url };
+}
+
+const client = new pg.Client(pgClientConfig(databaseUrl));
 await client.connect();
 
 try {

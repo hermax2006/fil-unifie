@@ -21,14 +21,41 @@ export type SqlParam = string | number | boolean | bigint | null | undefined | B
 let pool: pg.Pool | undefined;
 let sqlite: Database.Database | undefined;
 
+/**
+ * Supabase signe ses connexions Postgres avec sa propre autorité racine
+ * (« Supabase Root 2021 CA »), absente du magasin de confiance de Node.
+ * On retire `sslmode` de l'URL (sinon pg l'utilise et ignore l'option `ssl`)
+ * et on fournit le certificat CA public embarqué, avec vérification stricte.
+ */
+function pgPoolConfig(url: string): pg.PoolConfig {
+  let connectionString = url;
+  let ssl: pg.PoolConfig['ssl'];
+  try {
+    const parsed = new URL(url);
+    if (/(^|\.)supabase\.(com|co)$/i.test(parsed.hostname)) {
+      for (const key of ['sslmode', 'sslrootcert', 'sslcert', 'sslkey', 'sslnegotiation']) {
+        parsed.searchParams.delete(key);
+      }
+      const caPath = process.env.SUPABASE_CA_CERT_PATH
+        ?? path.resolve(__dirname, '../../certs/prod-ca-2021.crt');
+      ssl = { ca: fs.readFileSync(caPath, 'utf8'), rejectUnauthorized: true };
+      connectionString = parsed.toString();
+    }
+  } catch {
+    // URL non standard : on laisse pg gérer tel quel.
+  }
+  return {
+    connectionString,
+    ssl,
+    max: Number(process.env.DB_POOL_MAX ?? 10),
+    idleTimeoutMillis: 30_000,
+  };
+}
+
 if (dbDriver === 'postgres') {
   // COUNT(*) / SUM() reviennent en BIGINT (chaîne par défaut côté pg) : on les convertit en nombre.
   pg.types.setTypeParser(20, (value: string) => Number(value));
-  pool = new pg.Pool({
-    connectionString: pgUrl,
-    max: Number(process.env.DB_POOL_MAX ?? 10),
-    idleTimeoutMillis: 30_000,
-  });
+  pool = new pg.Pool(pgPoolConfig(pgUrl!));
   pool.on('error', (err) => console.error('Postgres: erreur du pool', err));
 } else {
   const dbPath = process.env.FIL_DB_PATH
