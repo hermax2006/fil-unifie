@@ -1,0 +1,49 @@
+# Déploiement gratuit Render (web service Node) + PostgreSQL Supabase.
+# Importer ce fichier via Render → New → Blueprint (compte GitHub, sans carte).
+# Les variables marquées sync:false sont demandées à la création du service.
+services:
+  - type: web
+    name: fil-unifie
+    runtime: node
+    plan: free
+    region: frankfurt
+    branch: main
+    buildCommand: npm ci && npm run build
+    startCommand: node server/dist/index.js
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: DB_DRIVER
+        value: postgres
+      - key: QUEUE_DRIVER
+        value: memory
+      - key: DB_POOL_MAX
+        value: "5"
+      - key: POLL_INTERVAL_MS
+        value: "60000"
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: TOKEN_ENC_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: SLACK_CLIENT_ID
+        sync: false
+      - key: SLACK_CLIENT_SECRET
+        sync: false
+      - key: SLACK_SIGNING_SECRET
+        sync: false
+      - key: AI_API_KEY
+        sync: false
+      - key: AI_BASE_URL
+        sync: false
+      - key: AI_MODEL
+        sync: false

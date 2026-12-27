@@ -1,6 +1,9 @@
 import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { config } from './config/index.js';
 import { assertSecureConfig } from './config/validate.js';
 import { apiRouter } from './routes/api.js';
@@ -69,6 +72,38 @@ app.use('/api', apiLimiter, aiRouter);
 app.use('/api', apiLimiter, apiRouter);
 app.use('/webhooks', webhookLimiter, webhooksRouter);
 mountQueueDashboard(app);
+
+// Hébergement « tout-en-un » (ex. Render) : si le client a été compilé à côté,
+// le serveur sert aussi le SPA et son fallback. Avec nginx/Docker, client/dist
+// n'existe pas dans l'image serveur : rien ne change.
+const serverDir = path.dirname(fileURLToPath(import.meta.url));
+const clientDist = process.env.CLIENT_DIST
+  ? path.resolve(process.env.CLIENT_DIST)
+  : path.resolve(serverDir, '../../client/dist');
+const clientIndex = path.join(clientDist, 'index.html');
+if (process.env.SERVE_CLIENT !== 'false' && fs.existsSync(clientIndex)) {
+  const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+  const isBackendPath = (p: string) => /^\/(?:api|auth|webhooks|admin)(?:\/|$)/.test(p);
+
+  app.use((req, res, next) => {
+    if (!isBackendPath(req.path)) res.setHeader('Content-Security-Policy', CSP);
+    next();
+  });
+  app.use(express.static(clientDist, {
+    index: false,
+    maxAge: '1h',
+    setHeaders(res, filePath) {
+      if (filePath.endsWith('index.html')) res.setHeader('Cache-Control', 'no-cache');
+    },
+  }));
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    if (isBackendPath(req.path)) return next();
+    res.setHeader('Cache-Control', 'no-cache');
+    return res.sendFile(clientIndex);
+  });
+  console.log(`Client statique servi depuis ${clientDist}`);
+}
 
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   if (err?.message?.startsWith('CORS:')) return res.status(403).json({ error: err.message });

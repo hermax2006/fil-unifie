@@ -100,6 +100,58 @@ function imapError(err: unknown): Error {
   return new Error(detail ? `IMAP: ${e.message} — ${detail}` : `IMAP: ${e.message ?? String(err)}`);
 }
 
+function cleanHeader(value: string): string {
+  return value.replace(/[\r\n]+/g, ' ').trim();
+}
+
+/**
+ * Envoi via l'API Gmail (HTTPS 443) pour les comptes Google OAuth.
+ * Indispensable sur Render gratuit, qui bloque les ports SMTP 465/587.
+ * Le scope `https://mail.google.com/` autorise déjà gmail.send.
+ */
+async function sendViaGmailApi(ctx: ReplyContext): Promise<ReplyResult> {
+  const accessToken = asString(ctx.tokens?.accessToken);
+  if (!accessToken) throw new Error('Gmail API : jeton OAuth manquant');
+  const from = asString(ctx.config.from) ?? asString(ctx.config.smtpFrom) ?? asString(ctx.config.user);
+  if (!from) throw new Error('Gmail API : expéditeur introuvable');
+  const to = ctx.to.map(asString).filter((v): v is string => !!v).map(cleanHeader);
+  if (to.length === 0) throw new Error('Gmail API : destinataire requis');
+
+  // Nodemailer construit le MIME brut (encodage des accents, headers de threading).
+  const transport = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'unix' });
+  const inReplyTo = ctx.inReplyTo ? cleanHeader(ctx.inReplyTo) : undefined;
+  const references = (ctx.references?.length ? ctx.references : inReplyTo ? [inReplyTo] : [])
+    .map((r) => cleanHeader(r));
+  const built = await transport.sendMail({
+    from: cleanHeader(from),
+    to,
+    subject: ctx.subject ?? replySubject(),
+    text: ctx.body,
+    inReplyTo,
+    references: references.length ? references : undefined,
+  });
+  const rawBuffer = Buffer.isBuffer(built.message) ? built.message : Buffer.from(String(built.message));
+
+  let res: Response;
+  try {
+    res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ raw: rawBuffer.toString('base64url') }),
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch (err: any) {
+    const cause = err?.cause?.code ?? err?.cause?.message;
+    throw new Error(`Gmail API injoignable : ${err?.message ?? err}${cause ? ` (${cause})` : ''}`);
+  }
+  const data = (await res.json().catch(() => ({}))) as { id?: string; error?: { message?: string } };
+  if (!res.ok) throw new Error(`Gmail API : ${data.error?.message ?? `HTTP ${res.status}`}`);
+  return { messageId: data.id ? String(data.id) : undefined };
+}
+
 function makeClient(info: ReturnType<typeof connectionFrom>): ImapFlow {
   return new ImapFlow({
     host: info.host,
@@ -165,6 +217,11 @@ export class ImapConnector extends BaseConnector {
   }
 
   async reply(ctx: ReplyContext): Promise<ReplyResult> {
+    const oauthGoogle = ctx.tokens?.authType === 'oauth2'
+      && (asString(ctx.tokens?.provider) ?? 'google') === 'google'
+      && !!asString(ctx.tokens?.accessToken);
+    if (oauthGoogle) return sendViaGmailApi(ctx);
+
     const smtp = smtpFrom(ctx);
     const to = ctx.to.map(asString).filter((v): v is string => !!v);
     if (to.length === 0) throw new Error('SMTP: destinataire requis');
